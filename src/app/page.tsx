@@ -1,4 +1,4 @@
-import { BookOpen, MessageSquareQuote, Film } from "lucide-react";
+import { BookOpen, MessageSquareQuote, Mic } from "lucide-react";
 import { InstagramIcon } from "@/components/icons/social";
 import { Section, SectionHeading } from "@/components/section";
 import { ButtonLink } from "@/components/ui/button";
@@ -203,20 +203,20 @@ export default function HomePage() {
         </div>
       </Section>
 
-      {/* The Zealver story, feature film before the footer */}
+      {/* Zealver Clubs Podcast, episode 1, before the footer */}
       <Section className="py-10">
         <SectionHeading
-          eyebrow="Our film"
-          icon={Film}
-          title="The Zealver story"
-          intro="A closer look at the community, the movement and the meaning behind it all."
+          eyebrow="Zealver Clubs Podcast · Episode 1"
+          icon={Mic}
+          title="What is healthy ageing?"
+          intro="Dr. Namrata Bagaria on what it really means to age well, and how to start."
         />
         <div className="mx-auto mt-6 max-w-4xl">
           <InView minHeight={320}>
             <MediaEmbed
-              youtubeId="_V1ebW410es"
-              title="The Zealver Clubs story"
-              label="Video, The Zealver story"
+              youtubeId="29tM6UcJSMg"
+              title="What Is Healthy Aging? Zealver Clubs Podcast Ep. 1"
+              label="Video, What is healthy ageing?"
             />
           </InView>
         </div>
