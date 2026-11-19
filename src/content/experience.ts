@@ -189,21 +189,6 @@ export const experienceItems: ExperienceItem[] = [
         ],
       },
     ],
-    timetables: [
-      {
-        heading: "October 2026",
-        subheading: "Mental Health Awareness Month",
-        note: "A 15-minute health talk, 30 minutes of dance fitness, and an activity to finish.",
-        sessions: [
-          { date: "Tuesday 13 October", talk: "Mindfulness", dance: "Garba and dandiya", activity: "Jewellery making" },
-          { date: "Thursday 15 October", talk: "The importance of friendships", dance: "Garba and dandiya", activity: "Singing" },
-          { date: "Tuesday 20 October", talk: "Laughter and joy", dance: "Garba and dandiya, for Dussehra", activity: "Games and fun activities" },
-          { date: "Thursday 22 October", talk: "Purpose and meaning in life", dance: "70s retro", activity: "Mandala art" },
-          { date: "Tuesday 27 October", talk: "Coping with loneliness", dance: "80s retro", activity: "Canvas painting" },
-          { date: "Thursday 29 October", talk: "Self-care and daily happiness habits", dance: "90s retro", activity: "Birthday lunch celebration" },
-        ],
-      },
-    ],
     location: {
       name: "Yoga Room, The Classique Club, Andheri West",
       address:
@@ -238,21 +223,9 @@ export const experienceItems: ExperienceItem[] = [
     },
     timetables: [
       {
-        heading: "October 2026",
-        subheading: "Seated Garba",
-        note: "Seated Garba and Dandiya-inspired movement, to music you already know.",
-        sessions: [
-          { date: "Monday 12 October", special: "Seated Garba." },
-          { date: "Wednesday 14 October", special: "Seated Garba." },
-          { date: "Monday 19 October", special: "Seated Garba." },
-        ],
-      },
-      {
         heading: "November 2026",
         subheading: "Kishore Kumar and retro classics",
         sessions: [
-          { date: "Monday 16 November", special: "Kishore Kumar hits." },
-          { date: "Wednesday 18 November", special: "1960s Bollywood hits." },
           { date: "Monday 23 November", special: "1970s Bollywood hits." },
         ],
       },
