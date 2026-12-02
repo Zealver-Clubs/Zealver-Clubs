@@ -45,6 +45,16 @@
   // ---------- member directory ----------
   // Members come from Zoho (the source of truth) through the app's server (/api). ME is the signed-in member.
   let ME = null, CREWS = {}, BOOTING = true;
+  // What the Zealver team enters in the admin view (Zoho): this club's classes, news and photos.
+  let SCHEDULE = [], NEWS = [], PHOTOS = [];
+  const classOn = d => SCHEDULE.find(c => c.date === d && !c.cancelled);
+  const ytId = u => (String(u || "").match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([\w-]{11})/) || [])[1];
+  function applySchedule() {
+    if (!ME || !SCHEDULE.length) return;
+    const c = CLUBS[ME.club], live = SCHEDULE.filter(x => !x.cancelled).map(x => x.date).sort();
+    c.upcoming = () => live.filter(d => d >= TODAY).slice(0, 6);
+    c.past = () => live.filter(d => d < TODAY);
+  }
   const ZEALVER_WA = "919152158933";
   const isTrial = () => me()?.status === "trial";
   const joinLink = () => `https://wa.me/${ZEALVER_WA}?text=${encodeURIComponent(`Hi Zealver, I enjoyed my trial class at ${club().name} and would like to join. – ${first()}`)}`;
@@ -140,6 +150,7 @@
     const m = r.member;
     if (S.memberId && S.memberId !== m.id) { const token = S.token; S = fresh(); S.token = token; }
     S.memberId = m.id; ME = m; CREWS = r.crews || CREWS;
+    SCHEDULE = m.schedule || []; NEWS = m.news || []; PHOTOS = m.photos || []; applySchedule();
     if (m.events && Object.keys(m.events).length) CLUBS.south.events = m.events;
     // Server copy wins unless this phone has changes it hasn't sent yet.
     const server = m.appData && m.appData.d;
@@ -194,7 +205,7 @@
   const classesCame = () => (S.going || []).filter(d => d <= TODAY);
   // Today's movement video. The Zealver team can set a video for a date here; other days rotate through the dance videos.
   const DAILY_VIDEO = {}; // e.g. "2026-12-01": { id: "uYOEBtFuu_0", t: "Badi Mushkil Hai: Seated Dance Fitness", s: "Moves every joint · follow along" }
-  const todaysVideo = () => DAILY_VIDEO[TODAY] || DATA.dance[Math.floor(Date.parse(TODAY + "T12:00:00") / DAY) % DATA.dance.length];
+  const todaysVideo = () => (ytId(classOn(TODAY)?.video) ? { id: ytId(classOn(TODAY).video), t: "Today's practice video", s: "Chosen by your Zealver team" } : null) || DAILY_VIDEO[TODAY] || DATA.dance[Math.floor(Date.parse(TODAY + "T12:00:00") / DAY) % DATA.dance.length];
   const CHALLENGES = [
     { id: "walk", e: "🚶‍♀️", t: "Getting started with walking", goal: 7, unit: "days", how: "The easiest one to begin with: a 10-minute walk each day.", slug: "walking-well-guide" },
     { id: "dance", e: "💃", t: "Dance every day", goal: 14, unit: "days", how: "Do today's practice video on the Home screen and tap Completed.", auto: "video" },
@@ -331,6 +342,8 @@
   // ---------- Home: today's class, next class, my day, practice videos ----------
   const SAMPLE = () => h("span", { class: "chip orange", style: "font-size:13px;padding:0 8px", text: "Sample" });
   function planFor(d) {
+    const sc = classOn(d);
+    if (sc) return (sc.talk || sc.dance || sc.activity) ? { talk: sc.talk, dance: sc.dance, activity: sc.activity, instructor: sc.instructor, notes: sc.notes } : null;
     const c = club();
     if (c.events) return c.events[d] ? { dance: c.events[d] } : null;
     const list = me().club === "online" ? ONLINE_PLAN : ANDHERI_PLAN;
@@ -342,21 +355,23 @@
     online: ["🪑 A steady chair without wheels", "💧 Water bottle", "👓 Reading glasses", "📱 Phone or laptop, charged", "🏠 A little space around you"],
   };
   function classCard(d, big) {
-    const c = club(), z = c.mode === "online" ? ZOOM[d] : null, isToday = d === TODAY, p = planFor(d), going = S.going?.includes(d);
+    const c = club(), sc = classOn(d), z = sc?.zoom ? { url: sc.zoom } : c.mode === "online" ? ZOOM[d] : null, isToday = d === TODAY, p = planFor(d), going = S.going?.includes(d);
     return h("div", { class: "card " + (isToday ? "orange" : "") },
       h("div", { class: "row" }, h("div", { class: "ico", style: isToday ? "background:var(--surface)" : "", text: c.mode === "online" ? "💻" : "💃" }),
-        h("div", { class: "grow" }, h("strong", { style: "font-size:20px", text: `${isToday ? "Today" : sday(d)}, ${c.start}` }),
-          h("div", { class: "sub", text: c.venue }))),
+        h("div", { class: "grow" }, h("strong", { style: "font-size:20px", text: `${isToday ? "Today" : sday(d)}, ${sc?.start || c.start}` }),
+          h("div", { class: "sub", text: sc?.venue || c.venue }))),
       big && p ? h("div", { style: "display:grid;gap:4px;font-size:17px" },
         p.talk ? h("div", {}, "🗣️ Health talk: ", h("strong", { text: p.talk })) : null,
         p.dance ? h("div", {}, "🎵 Dance: ", h("strong", { text: p.dance })) : null,
         p.activity ? h("div", {}, "🎨 Activity: ", h("strong", { text: p.activity })) : null,
+        p.instructor ? h("div", {}, "👩‍🏫 With ", h("strong", { text: p.instructor })) : null,
+        p.notes ? h("div", { class: "note", style: "font-size:16px", text: p.notes }) : null,
         p.sample ? h("div", {}, SAMPLE(), h("span", { class: "note", text: " Class plan to be confirmed by your instructor" })) : null) : null,
-      big ? h("div", { class: "bring" }, h("strong", { text: "What to bring" }), ...(BRING[c.mode] || BRING["in-person"]).filter(t => !(t.includes("Reading glasses") && new Date(d + "T12:00:00").getDay() === 4)).map(t => h("div", { text: t }))) : null,
+      big ? h("div", { class: "bring" }, h("strong", { text: "What to bring" }), ...(sc?.bring ? sc.bring.split(/[,\n]/).map(t => t.trim()).filter(Boolean) : (BRING[c.mode] || BRING["in-person"])).filter(t => !(t.includes("Reading glasses") && new Date(d + "T12:00:00").getDay() === 4)).map(t => h("div", { text: t }))) : null,
       big ? (going ? h("button", { class: "btn green full", onclick: () => { S.going = S.going.filter(x => x !== d); render(); } }, "✓ You're coming")
         : h("button", { class: "btn full", onclick: () => earn(() => { S.going = [...(S.going || []), d]; render(); }, "See you there! 💃") }, "I'm coming")) : null,
       big && isToday && z ? h("a", { class: "btn soft full", href: z.url, target: "_blank", rel: "noopener" }, "📹 Join on Zoom") : null,
-      big && isToday && z ? h("p", { class: "note", text: `Meeting ID ${z.id.replace(/(\d{3})(\d{4})(\d+)/, "$1 $2 $3")} · Passcode ${z.pw}` }) : null,
+      big && isToday && z?.id ? h("p", { class: "note", text: `Meeting ID ${z.id.replace(/(\d{3})(\d{4})(\d+)/, "$1 $2 $3")} · Passcode ${z.pw}` }) : null,
       big && isTrial() && c.address ? h("p", { class: "note", style: "font-size:16px", text: "📍 " + c.address }) : null,
       big && isTrial() && c.map ? h("a", { class: "btn line full", href: c.map, target: "_blank", rel: "noopener" }, "📍 Directions") : null);
   }
@@ -426,6 +441,8 @@
       todayClass ? h("div", { class: "sec" }, h("div", { class: "lbl", text: "Today's class" }), classCard(todayClass, true)) : null,
       trialCard ? h("div", { class: "sec" }, h("div", { class: "lbl", text: "Your trial class" }), classCard(trialCard, true)) : null,
       rateCard(),
+      NEWS.length ? h("div", { class: "sec" }, h("div", { class: "lbl", text: "Club news" }), ...NEWS.slice(0, 3).map(n => h("div", { class: "card lilac" },
+        h("strong", { style: "font-size:18px", text: `${n.e} ${n.t}` }), n.b ? h("p", { style: "font-size:17px;white-space:pre-line", text: n.b }) : null))) : null,
       next ? h("div", { class: "sec" }, h("div", { class: "lbl", text: "Next class" }), classCard(next, true)) : null,
       h("div", { class: "sec" }, h("div", { class: "lbl", text: "Today's practice video" }), videoCard()),
       h("div", { class: "sec" }, h("div", { class: "lbl", text: "My steps today" }), stepsCard()),
@@ -855,7 +872,7 @@
       h("div", { class: "card lilac", style: "text-align:center" }, h("div", { style: "font-size:40px", text: "📸" }),
         h("p", { style: "font-size:17px", text: "Photos from your classes will appear here once you join Zealver." })));
     // Only this member's own club photos; captions drop the club name because they are all hers.
-    const photos = DATA.photos.filter(p => p.club === me().club).map(p => ({ ...p, cap: p.cap.replace(/^[^:]+:\s*/, "") }));
+    const photos = PHOTOS.length ? PHOTOS.map(p => ({ src: p.src, alt: p.cap || "Class photo", cap: p.cap || "" })) : DATA.photos.filter(p => p.club === me().club).map(p => ({ ...p, cap: p.cap.replace(/^[^:]+:\s*/, "") }));
     if (!photos.length) return h("div", { class: "sec" }, h("div", { class: "lbl", text: "My class photos" }),
       h("div", { class: "card lilac", style: "text-align:center" }, h("div", { style: "font-size:40px", text: "📸" }),
         h("p", { style: "font-size:17px", text: "Photos from your classes will appear here soon." })));

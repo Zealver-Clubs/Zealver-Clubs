@@ -38,6 +38,7 @@ async function call(method, path, body) {
 export const zget = path => call("GET", path);
 export const zpost = (path, body) => call("POST", path, body);
 export const zput = (path, body) => call("PUT", path, body);
+export const zdel = path => call("DELETE", path);
 export const coql = async q => (await zpost("/coql", { select_query: q })).data || [];
 
 // Values put inside a COQL query: keep only safe characters.

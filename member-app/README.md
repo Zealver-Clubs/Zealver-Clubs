@@ -30,10 +30,23 @@ member-app/
 
 ## What the app saves in Zoho
 
-- **App Data** (Members): steps, activities, challenges, check-ins, as JSON. Do not edit by hand.
-- **App Last Seen** (Members): when the member last used the app.
-- **Notes** on the member: class ratings, check-ins, suggestions, surveys, stories, app feedback.
-- **Leads**: referrals (Lead Source: External Referral).
+| Member does | Zoho section |
+|---|---|
+| Taps "I'm coming" | **Coming To Class** (App_RSVPs), linked to the member and the class |
+| Rates a class, suggestion, story, survey, check-in, app feedback | **App Feedback** (Status New / Seen / Done) |
+| Steps, activities, minutes, practice video | **App Daily Log** (one per member per day) |
+| Joins / progresses in a challenge | **Challenge Entries** |
+| Refers a friend | **Leads** (Lead Source External Referral, Referred By Member) |
+| Opens the app | Members: **App Last Seen** |
+
+Members: **App Data** keeps her own settings and a phone backup (JSON, do not edit by hand).
+
+## What the team enters (admin view at /admin)
+
+**App Classes** (schedule per club, with class plan, venue/Zoom, practice video, cancelled), **App News**, **App Photos**,
+plus members' app links (App Code) and trial dates. Team members sign in with their own PIN from `ADMIN_USERS`.
+
+`scripts/zoho-setup.mjs` creates all these sections and fields (run it once on live Zoho before switching).
 
 The four App fields were added in the **Zealver App Test** sandbox. Add the same four fields to the live Members module
 before switching to live Zoho: App Code (single line, unique), App Data (multi-line, large), App Trial Class Date (date), App Last Seen (date/time).
@@ -47,6 +60,7 @@ before switching to live Zoho: App Code (single line, unique), App Data (multi-l
 | `ZOHO_API_BASE` | `https://sandbox.zohoapis.in` for testing, `https://www.zohoapis.in` for live |
 | `APP_SECRET` | Any long random text. Signs members' sign-in tickets. Changing it signs everyone out. |
 | `ALLOW_PHONE_LOGIN` | `true` or `false` |
+| `ADMIN_USERS` | Team logins for /admin: `Name:PIN, Name:PIN` (PIN at least 6 digits) |
 
 Without the Zoho settings the app runs in **demo mode** with the six test numbers from the prototype (9000000001 etc.).
 Never commit these values; `.env*` files are ignored by git.

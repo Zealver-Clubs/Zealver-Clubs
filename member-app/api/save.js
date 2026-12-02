@@ -5,7 +5,7 @@ import { saveAppData } from "../lib/members.js";
 export default async function handler(req, res) {
   if (req.method !== "POST") return send(res, 405, { error: "POST only" });
   const id = readTicket(req);
-  if (!id) return send(res, 401, { error: "signed-out" });
+  if (!id || id.startsWith("adm-")) return send(res, 401, { error: "signed-out" });
   try {
     const { data } = await readJson(req);
     if (!data || typeof data !== "object") return send(res, 400, { error: "no-data" });

@@ -1,4 +1,5 @@
 import { hasZoho, zget, zput, zpost, coql, q } from "./zoho.js";
+import { clubContent, syncRecords, feedbackRecord } from "./records.js";
 
 // Everything about one member that the app needs, read from Zoho (or from the demo list when Zoho isn't set up).
 
@@ -111,13 +112,14 @@ export async function loadMember(id) {
   let appData = null;
   try { appData = rec.App_Data ? JSON.parse(rec.App_Data) : null; } catch { appData = null; }
 
-  const club = clubOf(clubName);
+  const club = clubOf(clubName), clubTypeId = latest?.Membership_Type?.id || rec.Type_of_Membership?.id || null;
+  const content = await clubContent(clubTypeId).catch(e => { console.error(e); return { schedule: [], news: [], photos: [] }; });
   return {
     id, name: rec.Name || [rec.First_Name, rec.Last_Name].filter(Boolean).join(" "), first: firstName(rec.First_Name || rec.Name),
     club, type, start, end, since, status, trialDate,
     sessionsLeft: latest?.Pending_Session_Count != null ? Number(latest.Pending_Session_Count) : null,
     sessionsTotal: latest?.Allowed_Session_Count != null ? Number(latest.Allowed_Session_Count) : null,
-    attendedDates, appData,
+    attendedDates, appData, clubTypeId, ...content,
     events: club === "south" ? await southEvents() : undefined,
   };
 }
@@ -127,8 +129,11 @@ export async function saveAppData(id, data) {
   const json = JSON.stringify(data);
   if (json.length > 30000) throw new Error("App data too large");
   if (!hasZoho()) { demoStore.data[id] = data; return; }
+  const before = await loadMember(id);
   const now = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 19) + "+05:30";
   await zput(`/Members/${q(id)}`, { data: [{ App_Data: json, App_Last_Seen: now }], trigger: [] });
+  // Each change also becomes its own record: I'm coming, daily log, challenge entries.
+  if (before) await syncRecords(before, before.appData?.d || {}, data.d || {}, data.pub || {});
 }
 
 // ---------- who else is doing each challenge (first names and clubs only) ----------
@@ -165,12 +170,10 @@ export async function sendToTeam(id, member, entry) {
   if (type === "referral") {
     await zpost("/Leads", { data: [{
       Last_Name: String(entry.friendName || "Friend").slice(0, 80), Mobile: digits(entry.friendPhone),
-      Lead_Source: "External Referral",
-      Description: `Referred by ${member.name} (${member.club}) through the member app. She has checked that we may contact her friend.`,
-    }], trigger: [] });
+      Lead_Source: "External Referral", Referred_By_Member: id,
+      Description: `Referred by ${member.name} through the member app. She has checked that we may contact her friend.`,
+    }], trigger: ["workflow"] });
     return;
   }
-  const titles = { session: "App: class rating", checkin: "App: monthly check-in", feedback: "App: feedback on the app",
-    suggestion: "App: suggestion", survey: "App: member survey", story: "App: member story" };
-  await zpost(`/Members/${q(id)}/Notes`, { data: [{ Note_Title: titles[type] || `App: ${type}`, Note_Content: lines.join("\n").slice(0, 30000) }] });
+  await feedbackRecord(member, entry);
 }
