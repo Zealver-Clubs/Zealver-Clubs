@@ -69,3 +69,5 @@ Never commit these values; `.env*` files are ignored by git.
 
 New project → import this repo → **Root Directory: `member-app`**, Framework: **Other**, no build command.
 Vercel serves `public/` and turns `api/*.js` into functions. Add the settings above under Environment Variables.
+
+After changing a setting in Vercel, the app needs a new deployment (Vercel → Deployments → ⋯ → Redeploy) before the change takes effect.
