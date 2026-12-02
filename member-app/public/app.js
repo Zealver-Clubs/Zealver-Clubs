@@ -99,6 +99,8 @@
   // A personal link (…#m=CODE) sets the phone up for that member straight away.
   let LINK_CODE = null;
   try { const m = (location.hash.match(/[#&]m=([A-Za-z0-9]+)/) || [])[1]; if (m) { LINK_CODE = m; history.replaceState(null, "", location.pathname + location.search); } } catch (e) {}
+  // A different personal link opened in the same tab (only the #m=… part changes, so the page doesn't reload by itself).
+  window.addEventListener("hashchange", () => { if (/[#&]m=/.test(location.hash)) location.reload(); });
   let sheetK = null, sheetArg = null;
   const applyDemoDay = () => {};
   applyDemoDay();
