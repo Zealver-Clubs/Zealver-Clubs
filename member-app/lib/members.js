@@ -73,8 +73,10 @@ async function southEvents() {
     }
     out[best] = m[3].replace(/^FREE\s+/i, "").trim();
   }
-  eventsCache = { at: Date.now(), list: out };
-  return out;
+  // The app reads the dates in order, so store them sorted (Zoho returns plans in any order).
+  const sorted = Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b)));
+  eventsCache = { at: Date.now(), list: sorted };
+  return sorted;
 }
 
 export async function loadMember(id) {
