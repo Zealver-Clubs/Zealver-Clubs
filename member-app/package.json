@@ -1,0 +1,12 @@
+{
+  "name": "zealver-member-app",
+  "private": true,
+  "type": "module",
+  "description": "Zealver Clubs member app (beta). Static app in public/, Zoho-connected functions in api/.",
+  "scripts": {
+    "dev": "node dev-server.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // The member app is a separate project with its own Vercel deployment.
+    "member-app/**",
   ]),
 ]);
 
