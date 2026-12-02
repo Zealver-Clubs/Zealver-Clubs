@@ -46,7 +46,19 @@
   // Members come from Zoho (the source of truth) through the app's server (/api). ME is the signed-in member.
   let ME = null, CREWS = {}, BOOTING = true;
   // What the Zealver team enters in the admin view (Zoho): this club's classes, news and photos.
-  let SCHEDULE = [], NEWS = [], PHOTOS = [];
+  let SCHEDULE = [], NEWS = [], PHOTOS = [], PAYMENTS = [];
+  // Payment requests from the Zealver team: "Pay now" until paid, then "Paid ✓" for a week.
+  function payCards() {
+    return PAYMENTS.map(p => p.status === "Pending"
+      ? h("div", { class: "card orange", style: "margin-top:14px" },
+          h("strong", { style: "font-size:19px", text: `💳 Payment due: ₹${p.amount.toLocaleString("en-IN")}` }),
+          h("p", { style: "font-size:17px", text: `${p.plan}${p.start ? " · from " + fmt(p.start, { day: "numeric", month: "long" }) : ""}` }),
+          h("a", { class: "btn full", href: p.link, target: "_blank", rel: "noopener" }, "Pay now"),
+          h("p", { class: "note", text: "After paying, come back to this app. It shows “Paid” once the payment is confirmed." }))
+      : h("div", { class: "card green", style: "margin-top:14px" },
+          h("strong", { style: "font-size:19px", text: `✅ Paid ₹${p.amount.toLocaleString("en-IN")}. Thank you!` }),
+          h("p", { style: "font-size:17px", text: `${p.plan}${p.start ? " · from " + fmt(p.start, { day: "numeric", month: "long" }) : ""}` })));
+  }
   const classOn = d => SCHEDULE.find(c => c.date === d && !c.cancelled);
   const ytId = u => (String(u || "").match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([\w-]{11})/) || [])[1];
   function applySchedule() {
@@ -150,7 +162,7 @@
     const m = r.member;
     if (S.memberId && S.memberId !== m.id) { const token = S.token; S = fresh(); S.token = token; }
     S.memberId = m.id; ME = m; CREWS = r.crews || CREWS;
-    SCHEDULE = m.schedule || []; NEWS = m.news || []; PHOTOS = m.photos || []; applySchedule();
+    SCHEDULE = m.schedule || []; NEWS = m.news || []; PHOTOS = m.photos || []; PAYMENTS = m.payments || []; applySchedule();
     if (m.events && Object.keys(m.events).length) CLUBS.south.events = m.events;
     // Server copy wins unless this phone has changes it hasn't sent yet.
     const server = m.appData && m.appData.d;
@@ -314,6 +326,7 @@
       h("div", { style: "font-size:56px", text: "💃" }),
       h("h1", { class: "h", text: `We loved having you, ${first()}!` }),
       h("p", { class: "sub", style: "font-size:19px", text: `Your free trial week ended on ${fmt(me().end, { day: "numeric", month: "long" })}. Join Zealver to keep coming to class and keep everything in this app.` }),
+      PAYMENTS.some(p => p.status === "Pending") ? h("div", { style: "text-align:left;width:100%" }, ...payCards()) : null,
       h("a", { class: "btn full", href: joinLink(), target: "_blank", rel: "noopener" }, "Join Zealver on WhatsApp"),
       h("a", { class: "btn line full", href: "tel:+919152158933" }, "📞 Call +91 91521 58933"),
       h("button", { class: "btn line sm", onclick: () => openSheet("reset") }, "Zealver team: set up a different member"));
@@ -335,7 +348,8 @@
       h("div", { style: "font-size:56px", text: "🌷" }),
       h("h1", { class: "h", text: `We miss you, ${first()}!` }),
       h("p", { class: "sub", style: "font-size:19px", text: `Your ${me().type.toLowerCase()} ended on ${fmt(me().end, { day: "numeric", month: "long" })}. The app opens again as soon as your renewal is confirmed.` }),
-      h("div", { class: "card", style: "text-align:left;width:100%" }, h("strong", { text: "How to renew" }), h("p", { style: "font-size:17px", text: "Renew with the Zealver team the usual way. Once it's confirmed, this app switches back on by itself." })),
+      PAYMENTS.some(p => p.status === "Pending") ? h("div", { style: "text-align:left;width:100%" }, ...payCards())
+        : h("div", { class: "card", style: "text-align:left;width:100%" }, h("strong", { text: "How to renew" }), h("p", { style: "font-size:17px", text: "Renew with the Zealver team the usual way. Once it's confirmed, this app switches back on by itself." })),
       h("button", { class: "btn line sm", onclick: () => openSheet("reset") }, "Zealver team: set up a different member"));
   }
 
@@ -437,6 +451,7 @@
     return h("div", {},
       h("h1", { class: "h", text: `${greet()}, ${first()} 🌸` }),
       h("p", { class: "sub", text: `${fmt(TODAY)} · ${club().name}` }),
+      ...payCards(),
       isTrial() ? trialBanner() : daysLeft() <= 7 ? h("div", { class: "card orange", style: "margin-top:14px" }, h("strong", { text: `Membership renews in ${daysLeft()} day${daysLeft() === 1 ? "" : "s"}` }), h("p", { style: "font-size:16px", text: `On ${fmt(me().end, { day: "numeric", month: "long" })}. The Zealver team will remind you.` })) : null,
       todayClass ? h("div", { class: "sec" }, h("div", { class: "lbl", text: "Today's class" }), classCard(todayClass, true)) : null,
       trialCard ? h("div", { class: "sec" }, h("div", { class: "lbl", text: "Your trial class" }), classCard(trialCard, true)) : null,
@@ -1035,6 +1050,14 @@
     return [h("h2", { class: "h", text: title }), h("p", { class: "sub", text: intro }), ...fields, btn, status];
   }
 
+  // Coming back to the app (for example after paying): fetch the latest from Zoho.
+  let lastRefresh = Date.now();
+  document.addEventListener("visibilitychange", async () => {
+    if (document.visibilityState !== "visible" || !S.token || Date.now() - lastRefresh < 20e3) return;
+    lastRefresh = Date.now();
+    const r = await api("me").catch(() => null);
+    if (r && r.ok) { useMember(r); render(); }
+  });
   boot();
 
 })();

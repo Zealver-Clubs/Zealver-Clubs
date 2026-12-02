@@ -41,6 +41,23 @@ member-app/
 
 Members: **App Data** keeps her own settings and a phone backup (JSON, do not edit by hand).
 
+## Replacing the ERP
+
+| ERP job | Now in the admin view | Zoho |
+|---|---|---|
+| Payment links / renewals | Members & links → **Payment / renewal** (paste a link, or a Razorpay link is made when `RAZORPAY_KEY_ID`/`RAZORPAY_KEY_SECRET` are set); **Payments** tab → Mark as paid / Cancel | **App Payments** → on paid, a **Subscription** is created once (sessions from the plan, price = Amount − Discount %) |
+| Cash / UPI / cheque entry | Payment / renewal → **Paid already** | same |
+| New member form | Members & links → **＋ New member** | Members |
+| Attendance | **Attendance** tab: club + date, ticks pre-filled from "I'm coming", staff, walk-in trials | Attendance (Subform_1, Staff_Attendance); one session used per member present |
+| Member sees what to pay | "Pay now" card in her app (also on the expired / trial-ended screen); "Paid ✓" for a week after | App Payments |
+
+`ZOHO_RUN_WORKFLOWS=true` (live only) lets Zoho's own rules run: invoice/welcome emails, subscription end dates and session
+deduction on attendance. Leave it off in the practice copy; the app then sets end dates (Nth Tue/Thu class, or the event date)
+and deducts sessions itself, and no test email can reach a real member.
+
+Not moved yet: weekly payment / renewal report emails, attendance reminder emails, Razorpay QR sync, public self-sign-up form,
+South Mumbai multi-batch discount, GST report.
+
 ## What the team enters (admin view at /admin)
 
 **App Classes** (schedule per club, with class plan, venue/Zoom, practice video, cancelled), **App News**, **App Photos**,
@@ -60,6 +77,8 @@ before switching to live Zoho: App Code (single line, unique), App Data (multi-l
 | `ZOHO_API_BASE` | `https://sandbox.zohoapis.in` for testing, `https://www.zohoapis.in` for live |
 | `APP_SECRET` | Any long random text. Signs members' sign-in tickets. Changing it signs everyone out. |
 | `ALLOW_PHONE_LOGIN` | `true` or `false` |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Optional. Razorpay **test** keys while testing; then payment links are made and checked automatically |
+| `ZOHO_RUN_WORKFLOWS` | `true` only on live Zoho (see above) |
 | `ADMIN_USERS` | Team logins for /admin: `Name:PIN, Name:PIN` (PIN at least 6 digits) |
 
 Without the Zoho settings the app runs in **demo mode** with the six test numbers from the prototype (9000000001 etc.).

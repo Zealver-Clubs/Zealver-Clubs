@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
 import { readJson, send, makeTicket, readTicket } from "../lib/http.js";
-import { hasZoho, zget, zpost, zput, zdel, coql, q } from "../lib/zoho.js";
+import { hasZoho, zget, zpost, zput, zdel, coql, q, trig, runWorkflows } from "../lib/zoho.js";
 import { todayIST, forgetClubContent } from "../lib/records.js";
+import { activePlans, createPaymentRequest, markPaid, checkRazorpay, hasRazorpay } from "../lib/payments.js";
 
 // The Zealver team's admin view: schedule, who's coming, members and links, news, inbox, challenges, photos.
 // Team members sign in with their own PIN, set in the ADMIN_USERS setting as "Name:PIN, Name:PIN".
@@ -125,6 +126,80 @@ export default async function handler(req, res) {
         forgetClubContent(); return send(res, 200, { ok: r.data?.[0]?.status === "success", error: r.data?.[0]?.message });
       }
       case "deletePhoto": { await zdel(`/App_Photos/${q(body.id)}`); forgetClubContent(); return send(res, 200, { ok: true }); }
+
+
+      // ---------- payments and renewals (replaces the ERP's payment links) ----------
+      case "plans": return send(res, 200, { plans: await activePlans(), razorpay: hasRazorpay() });
+      case "createPayment": {
+        const b = body.payment || {};
+        const appUrl = (req.headers["x-forwarded-proto"] || "https") + "://" + req.headers.host + "/";
+        const r = await createPaymentRequest({ memberId: b.memberId, planId: b.planId, amount: b.amount, start: b.start, link: (b.link || "").trim(), kind: b.kind, by: admin, appUrl });
+        return send(res, 200, { ok: true, ...r });
+      }
+      case "payments": {
+        const rows = await coql(`select Name, Member, Plan, Payment_Kind, Amount, Start_Date, Payment_Link, Razorpay_Link_ID, Payment_Status, Paid_On, Payment_Mode, Payment_Reference, Subscription_Created, Requested_By, Created_Time from App_Payments where Created_Time is not null order by Created_Time desc limit 200`);
+        for (const p of rows.filter(x => x.Payment_Status === "Pending" && x.Razorpay_Link_ID).slice(0, 10)) await checkRazorpay(p).catch(() => {});
+        return send(res, 200, { payments: rows, razorpay: hasRazorpay() });
+      }
+      case "markPaid": return send(res, 200, { ok: true, ...(await markPaid(body.id, { mode: body.mode, reference: body.reference, paidOn: body.paidOn })) });
+      case "cancelPayment": { await zput(`/App_Payments/${q(body.id)}`, { data: [{ Payment_Status: "Cancelled" }], trigger: [] }); return send(res, 200, { ok: true }); }
+
+      // ---------- new member (replaces the ERP's membership form) ----------
+      case "newMember": {
+        const m = body.member || {};
+        const phone = String(m.phone || "").replace(/\D/g, "").slice(-10);
+        if (!m.first || phone.length !== 10 || !m.club) return send(res, 400, { error: "First name, a 10-digit mobile number and a club are needed." });
+        const dup = await coql(`select Name from Members where Mobile_Number like '%${phone}' limit 1`);
+        if (dup.length) return send(res, 409, { error: `This number already belongs to ${dup[0].Name}.` });
+        const rec = { Name: [m.first, m.last].filter(Boolean).join(" "), First_Name: m.first, Last_Name: m.last || null, Mobile_Number: "+91" + phone,
+          Email: m.email || null, Date_of_Birth: m.dob || null, Gender: m.gender || null, Type_of_Membership: m.club, Is_Active: true,
+          Emergency_Contact_Name: m.emName || null, Emergency_Contact_Phone: m.emPhone ? "+91" + String(m.emPhone).replace(/\D/g, "").slice(-10) : null,
+          Emergency_Contact_Relationship: m.emRel || null, Address: m.address || null, Source: m.source || null, Source_Details: m.sourceDetails || null,
+          Are_you_a_member_of_The_Classique_Club: m.classique || null, App_Trial_Class_Date: m.trial || null, App_Code: newCode(),
+          Media_Consent: m.mediaConsent || null };
+        const r = await zpost("/Members", { data: [rec], trigger: trig() });
+        const id = r.data?.[0]?.details?.id;
+        if (!id) return send(res, 400, { error: r.data?.[0]?.message || "Not saved" });
+        return send(res, 200, { ok: true, id, code: rec.App_Code });
+      }
+
+      // ---------- attendance (replaces the ERP's attendance screen) ----------
+      case "attendanceList": { // members of a club with a subscription running on that date, who said "coming", staff, and what's already marked
+        const club = q(url.searchParams.get("club")), date = q(url.searchParams.get("date") || todayIST());
+        const [subs, rsvps, staff, marked] = await Promise.all([
+          coql(`select Member_Name, Plan_Strat_Date, Plan_End_Date, Pending_Session_Count, Allowed_Session_Count, Payment_Cycle from Subscription where Membership_Type = '${club}' and Plan_End_Date >= '${date}' limit 500`),
+          coql(`select Member, Reply from App_RSVPs where Class_Date = '${date}' limit 500`).catch(() => []),
+          coql("select Name from HR where Name is not null limit 50").catch(() => []),
+          coql(`select Member_Name, Status, Parent_Id from Subform_1 where Parent_Id.Date = '${date}' limit 500`).catch(() => []),
+        ]);
+        const coming = new Set(rsvps.filter(r => r.Reply === "Coming").map(r => r.Member?.id));
+        const seen = {}; for (const s of subs) { const id = s.Member_Name?.id; if (!id || (s.Plan_Strat_Date && s.Plan_Strat_Date > date)) continue; if (!seen[id] || s.Plan_End_Date < seen[id].end) seen[id] = { id, name: s.Member_Name.name, end: s.Plan_End_Date, left: s.Pending_Session_Count, allowed: s.Allowed_Session_Count, subId: s.id }; }
+        const already = Object.fromEntries(marked.map(m => [m.Member_Name?.id, m.Status]));
+        return send(res, 200, { members: Object.values(seen).sort((a, b) => a.name.localeCompare(b.name)).map(m => ({ ...m, coming: coming.has(m.id), marked: already[m.id] || null })),
+          staff: staff.map(s => ({ id: s.id, name: s.Name })), alreadySaved: marked.length > 0 });
+      }
+      case "saveAttendance": {
+        const { date, present = [], absent = [], staff = [], trials = [] } = body;
+        if (!/^\d{4}-\d\d-\d\d$/.test(date || "") || !present.length) return send(res, 400, { error: "Pick a date and mark at least one member present." });
+        const marked = await coql(`select Member_Name from Subform_1 where Parent_Id.Date = '${q(date)}' limit 500`).catch(() => []);
+        const done = new Set(marked.map(m => m.Member_Name?.id));
+        const p = present.filter(x => !done.has(x.id)), a = absent.filter(x => !done.has(x.id));
+        if (!p.length && !a.length) return send(res, 409, { error: "Attendance for these members is already saved for this date." });
+        const trialIds = [];
+        for (const t of trials) { // walk-in trial class: becomes a member record with today's trial date
+          const ph = String(t.phone || "").replace(/\D/g, "").slice(-10); if (!t.first || ph.length !== 10) continue;
+          const r = await zpost("/Members", { data: [{ Name: [t.first, t.last].filter(Boolean).join(" "), First_Name: t.first, Last_Name: t.last || null, Mobile_Number: "+91" + ph, Type_of_Membership: body.club, Source: "Demo", App_Trial_Class_Date: date, App_Code: newCode(), Is_Active: true }], trigger: trig() });
+          const id = r.data?.[0]?.details?.id; if (id) trialIds.push(id);
+        }
+        const rec = { Date: date, Subform_1: [...p.map(x => ({ Member_Name: x.id, Status: "Present" })), ...a.map(x => ({ Member_Name: x.id, Status: "Absent" })), ...trialIds.map(id => ({ Member_Name: id, Status: "Present" }))],
+          Staff_Attendance: staff.map(id => ({ Staff_Name: id, Status: "Present" })) };
+        const r = await zpost("/Attendance", { data: [rec], trigger: trig() });
+        if (r.data?.[0]?.status !== "success") return send(res, 400, { error: r.data?.[0]?.message || "Not saved" });
+        if (!runWorkflows()) { // the practice copy: deduct one session per member present ourselves (live Zoho does it with its own rule)
+          for (const x of p) if (x.subId && x.left !== "" && x.left != null) await zput(`/Subscription/${q(x.subId)}`, { data: [{ Pending_Session_Count: String(Math.max(0, Number(x.left) - 1)) }], trigger: [] }).catch(() => {});
+        }
+        return send(res, 200, { ok: true, present: p.length, absent: a.length, trials: trialIds.length });
+      }
 
       case "summary": { // the "Today" screen: next classes per club with who's coming, and what's new
         const today = todayIST(), to = addDays(today, 7);

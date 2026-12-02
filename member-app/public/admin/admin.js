@@ -40,18 +40,19 @@
   let CLUBS = [], tab = "today", weekFrom = monday(today), clubId = null, badge = { inbox: 0 };
   const clubName = id => CLUBS.find(c => c.id === id)?.name || "";
   const view = () => $("#view");
+  const show = (...kids) => view().replaceChildren(...kids.flat().filter(k => k != null && k !== false));
 
   // ---------- shell ----------
   function render() {
     const root = $("#root"); root.replaceChildren();
     if (!A.ticket) return root.append(login());
-    const T = [["today", "Today"], ["schedule", "Schedule"], ["members", "Members & links"], ["news", "News"], ["inbox", "Inbox"], ["challenges", "Challenges"], ["photos", "Photos"]];
+    const T = [["today", "Today"], ["schedule", "Schedule"], ["attendance", "Attendance"], ["members", "Members & links"], ["payments", "Payments"], ["news", "News"], ["inbox", "Inbox"], ["challenges", "Challenges"], ["photos", "Photos"]];
     root.append(h("header", {}, h("span", { class: "brand", text: "Zealver admin" }), h("span", { class: "tag", text: "TEST · practice copy of Zoho" }),
       h("nav", {}, T.map(([k, l]) => h("button", { "aria-current": tab === k ? "page" : null, onclick: () => { tab = k; render(); } }, l, k === "inbox" && badge.inbox ? h("b", { text: String(badge.inbox) }) : null))),
       h("span", { class: "muted", text: A.name }), h("button", { class: "btn soft sm", onclick: () => { A = {}; save(); render(); } }, "Sign out")),
       h("main", { id: "view" }, h("p", { class: "muted", text: "Loading…" })));
-    ({ today: showToday, schedule: showSchedule, members: showMembers, news: showNews, inbox: showInbox, challenges: showChallenges, photos: showPhotos })[tab]()
-      .catch(e => view().replaceChildren(h("div", { class: "card" }, h("strong", { text: "Couldn't load" }), h("p", { class: "muted", text: e.message }))));
+    ({ today: showToday, schedule: showSchedule, attendance: showAttendance, payments: showPayments, members: showMembers, news: showNews, inbox: showInbox, challenges: showChallenges, photos: showPhotos })[tab]()
+      .catch(e => show(h("div", { class: "card" }, h("strong", { text: "Couldn't load" }), h("p", { class: "muted", text: e.message }))));
   }
   function login() {
     const pin = h("input", { type: "password", inputmode: "numeric", autocomplete: "current-password", placeholder: "Your team PIN" }), err = h("p", { class: "muted", role: "alert" });
@@ -67,7 +68,7 @@
     const r = await api("?view=summary");
     badge.inbox = r.newFeedback.length + r.newReferrals.length;
     const comingFor = c => r.rsvps.filter(x => x.classId === c.id || (!x.classId && x.date === c.Class_Date));
-    view().replaceChildren(
+    show(
       h("h1", { text: `Hello ${A.name} 👋` }),
       h("div", { class: "grid" },
         h("div", { class: "card" }, h("span", { class: "muted", text: "New in the inbox" }), h("span", { class: "big", text: String(r.newFeedback.length) }),
@@ -95,7 +96,7 @@
       toast(`Added ${want.length} class${want.length > 1 ? "es" : ""}`); showSchedule();
     };
     const copy = async () => { const x = await api("", { action: "copyWeek", club: clubId, from: add(weekFrom, -7), to: weekFrom }); toast(x.added ? `Copied ${x.added} class${x.added > 1 ? "es" : ""} from last week` : "Nothing new to copy"); showSchedule(); };
-    view().replaceChildren(
+    show(
       h("div", { class: "row sp" }, h("h1", { text: "Schedule" }),
         h("div", { class: "row" }, h("select", { "aria-label": "Club", onchange: e => { clubId = e.target.value; showSchedule(); } }, CLUBS.map(c => h("option", { value: c.id, selected: c.id === clubId ? true : null }, c.name))))),
       h("div", { class: "row sp" },
@@ -153,8 +154,8 @@
       && (!memFilter.q || (m.name + " " + m.phone).toLowerCase().includes(memFilter.q.toLowerCase()))).sort((a, b) => a.name.localeCompare(b.name));
     const ensure = async m => { if (!m.code) { const r = await api("", { action: "memberLink", id: m.id }); m.code = r.code; } return m; };
     const clubsSeen = [...new Set(MEM.map(m => m.club).filter(Boolean))].sort();
-    view().replaceChildren(
-      h("div", { class: "row sp" }, h("h1", { text: "Members & app links" }), h("button", { class: "btn soft sm", onclick: () => { MEM = null; showMembers(); } }, "Refresh from Zoho")),
+    show(
+      h("div", { class: "row sp" }, h("h1", { text: "Members & app links" }), h("div", { class: "row" }, h("button", { class: "btn", onclick: () => newMemberForm() }, "＋ New member"), h("button", { class: "btn soft sm", onclick: () => { MEM = null; showMembers(); } }, "Refresh from Zoho"))),
       h("div", { class: "row" },
         h("input", { type: "search", placeholder: "Search name or phone", value: memFilter.q, oninput: e => { memFilter.q = e.target.value; showMembers(); } }),
         h("select", { onchange: e => { memFilter.club = e.target.value; showMembers(); } }, h("option", { value: "" }, "All clubs"), clubsSeen.map(c => h("option", { value: c, selected: memFilter.club === c ? true : null }, c))),
@@ -170,13 +171,14 @@
           h("td", {}, h("div", { class: "row" },
             h("button", { class: "btn sm", onclick: async () => { await ensure(m); await navigator.clipboard.writeText(msg(m)); toast(`WhatsApp message for ${m.first || m.name} copied. Paste it in her chat.`); showMembers(); } }, "Copy WhatsApp message"),
             m.code ? h("button", { class: "btn soft sm", onclick: async () => { if (!confirm(`Make a new link for ${m.name}? Her old link stops working.`)) return; const r = await api("", { action: "memberLink", id: m.id }); m.code = r.code; toast("New link made"); showMembers(); } }, "New link") : null,
+            h("button", { class: "btn soft sm", onclick: () => paymentForm(m) }, "Payment / renewal"),
             h("button", { class: "btn soft sm", onclick: async () => { const d = prompt(`Trial class date for ${m.name} (YYYY-MM-DD). Leave empty to remove.`, m.trial || today); if (d === null) return; await api("", { action: "setTrial", id: m.id, date: d.trim() || null }); m.trial = d.trim(); toast("Saved"); } }, "Trial date")))))))));
   }
 
   // ---------- News ----------
   async function showNews() {
     const r = await api("?view=news");
-    view().replaceChildren(h("div", { class: "row sp" }, h("h1", { text: "Club news" }), h("button", { class: "btn", onclick: () => newsForm({}) }, "＋ Post news")),
+    show(h("div", { class: "row sp" }, h("h1", { text: "Club news" }), h("button", { class: "btn", onclick: () => newsForm({}) }, "＋ Post news")),
       r.news.length ? h("div", { class: "grid" }, r.news.map(n => h("div", { class: "card" },
         h("div", { class: "row sp" }, h("strong", { text: `${n.Emoji || "📣"} ${n.Name}` }), h("span", { class: "chip " + (!n.Show_Until || n.Show_Until >= today ? "green" : ""), text: !n.Show_Until || n.Show_Until >= today ? "Showing" : "Ended" })),
         n.Message ? h("p", { style: "white-space:pre-line;margin:0", text: n.Message }) : null,
@@ -210,7 +212,7 @@
     const ratings = r.feedback.filter(f => f.Feedback_Type === "Class rating" && f.Rating);
     const avg = ratings.length ? (ratings.reduce((s, f) => s + f.Rating, 0) / ratings.length).toFixed(1) : "–";
     const setStatus = async (f, status) => { await api("", { action: "feedbackStatus", id: f.id, status }); f.Feedback_Status = status; showInbox(); };
-    view().replaceChildren(h("h1", { text: "Inbox" }),
+    show(h("h1", { text: "Inbox" }),
       h("div", { class: "grid" }, h("div", { class: "card" }, h("span", { class: "muted", text: "Average class rating" }), h("span", { class: "big", text: `${avg} ⭐` }), h("span", { class: "muted", text: `${ratings.length} ratings` })),
         h("div", { class: "card" }, h("span", { class: "muted", text: "New" }), h("span", { class: "big", text: String(badge.inbox) }))),
       h("div", { class: "row" }, h("button", { class: "btn sm " + (inboxType ? "soft" : ""), onclick: () => { inboxType = ""; showInbox(); } }, "All"),
@@ -236,7 +238,7 @@
   async function showChallenges() {
     const r = await api("?view=challenges");
     const groups = {}; for (const e of r.entries) (groups[e.Challenge || e.Challenge_ID] ||= []).push(e);
-    view().replaceChildren(h("h1", { text: "Challenges" }),
+    show(h("h1", { text: "Challenges" }),
       Object.keys(groups).length ? h("div", { class: "grid" }, Object.entries(groups).map(([name, rows]) => h("div", { class: "card" },
         h("div", { class: "row sp" }, h("strong", { text: name }), h("span", { class: "chip green", text: `${rows.filter(x => x.Entry_Status === "Finished").length} finished` })),
         h("table", {}, h("tbody", {}, rows.sort((a, b) => (b.Progress || 0) - (a.Progress || 0)).map(x => h("tr", {}, h("td", { text: x.Member?.name || "" }),
@@ -249,7 +251,7 @@
     const r = await api("?view=photos");
     const link = h("input", { type: "url", placeholder: "Google Drive or image link" }), cap = h("input", { placeholder: "Caption, e.g. Thursday dance" }), date = h("input", { type: "date", value: today });
     const picks = CLUB_TAGS.map(c => { const b = h("input", { type: "checkbox", checked: c === "All clubs" ? true : null }); return [c, b]; });
-    view().replaceChildren(h("h1", { text: "Class photos" }),
+    show(h("h1", { text: "Class photos" }),
       h("div", { class: "card" }, h("strong", { text: "Add a photo" }),
         h("p", { class: "muted", text: "Put the photo in Google Drive, set sharing to “Anyone with the link”, and paste the link here." }),
         h("div", { class: "form" }, h("label", { class: "field wide" }, h("span", { text: "Photo link" }), link), h("label", { class: "field" }, h("span", { text: "Caption" }), cap), h("label", { class: "field" }, h("span", { text: "Date" }), date),
@@ -258,6 +260,119 @@
       h("div", { class: "grid" }, r.photos.map(p => h("div", { class: "card" }, h("img", { src: (p.Photo_Link.match(/drive\.google\.com\/(?:file\/d\/|open\?id=)([\w-]+)/) ? `https://drive.google.com/thumbnail?id=${RegExp.$1}&sz=w600` : p.Photo_Link), alt: p.Caption || "", style: "width:100%;border-radius:12px;aspect-ratio:4/3;object-fit:cover;background:#eee" }),
         h("strong", { text: p.Caption || p.Name }), h("div", { class: "muted", text: `${(p.Clubs || []).join(", ")} · ${fmt(p.Photo_Date)}` }),
         h("button", { class: "btn red sm", onclick: async () => { if (!confirm("Remove this photo from the app?")) return; await api("", { action: "deletePhoto", id: p.id }); showPhotos(); } }, "Remove")))));
+  }
+
+
+  // ---------- Payments ----------
+  let PLANS = null, RZP = false;
+  async function plans() { if (!PLANS) { const r = await api("?view=plans"); PLANS = r.plans; RZP = r.razorpay; } return PLANS; }
+  const clubMatch = (p, clubLabel) => !clubLabel || p.club === clubLabel;
+  async function paymentForm(m, kind = "Renewal") {
+    const list = (await plans()).filter(p => clubMatch(p, m.club)).sort((a, b) => a.name.localeCompare(b.name));
+    if (!list.length) return toast("No active plans for this club in Zoho.");
+    const sel = h("select", {}, list.map(p => h("option", { value: p.id }, `${p.name} · ${p.cycle} · ₹${p.price}${p.discount ? ` (₹${p.fullAmount} − ${p.discount}%)` : ""}`)));
+    const amount = h("input", { type: "number", min: "1", value: list[0].price });
+    const start = h("input", { type: "date", value: m.renews && m.renews >= today ? add(m.renews, 1) : today });
+    const link = h("input", { type: "url", placeholder: RZP ? "Leave empty to make a Razorpay link automatically" : "Paste the payment link (e.g. from the ERP or Razorpay)" });
+    sel.addEventListener("change", () => { amount.value = list.find(p => p.id === sel.value).price; });
+    const out = h("div", {});
+    const dlg = h("dialog", {}, h("div", { class: "in" }, h("h2", { text: `${kind === "New member" ? "First payment" : "Payment / renewal"} · ${m.name}` }),
+      h("div", { class: "form" }, h("label", { class: "field wide" }, h("span", { text: "Plan" }), sel), h("label", { class: "field" }, h("span", { text: "Amount (₹)" }), amount),
+        h("label", { class: "field" }, h("span", { text: "Membership starts on" }), start), h("label", { class: "field wide" }, h("span", { text: "Payment link" }), link)),
+      h("p", { class: "muted", text: "The member sees a “Pay now” button in her app. When it's paid (Razorpay confirms, or you click “Mark as paid”), her new membership is created in Zoho and the app shows “Paid”." }),
+      out,
+      h("div", { class: "row" }, h("button", { class: "btn soft", onclick: () => dlg.close() }, "Close"),
+        h("button", { class: "btn line", onclick: async () => { await save(true); } }, "Paid already (cash / UPI)"),
+        h("button", { class: "btn", onclick: async () => { await save(false); } }, "Create payment request"))));
+    async function save(paidNow) {
+      if (!paidNow && !link.value.trim() && !RZP) return toast("Paste a payment link first (Razorpay isn't connected yet).");
+      try {
+        const r = await api("", { action: "createPayment", payment: { memberId: m.id, planId: sel.value, amount: amount.value, start: start.value, link: link.value.trim(), kind } });
+        if (paidNow) { const mode = prompt("How was it paid? (Cash, UPI, Cheque, Razorpay, Other)", "UPI") || "Other"; const ref = prompt("Reference / UPI transaction ID (optional)", "") || "";
+          const x = await api("", { action: "markPaid", id: r.id, mode: ["Cash", "UPI", "Cheque", "Razorpay", "Other"].find(v => v.toLowerCase() === mode.trim().toLowerCase()) || "Other", reference: ref });
+          dlg.close(); toast(`Paid ✓ Membership created: ${fmt(x.start)} – ${fmt(x.end)}`); MEM = null; return; }
+        const msg = `Hi ${m.first || m.name.split(" ")[0]}! 🌸 Your Zealver Clubs payment of ₹${amount.value} is ready. You can pay here: ${r.link}\n\nIt's also in your Zealver app under “Pay now”. Thank you!`;
+        out.replaceChildren(h("div", { class: "card", style: "background:#E3F4EA" }, h("strong", { text: "Payment request created ✓" }), h("div", { class: "muted", text: r.link }),
+          h("button", { class: "btn sm", onclick: async () => { await navigator.clipboard.writeText(msg); toast("WhatsApp message copied"); } }, "Copy WhatsApp message")));
+      } catch (e) { toast(e.message); }
+    }
+    dlg.addEventListener("close", () => dlg.remove()); document.body.append(dlg); dlg.showModal();
+  }
+  let payFilter = "Pending";
+  async function showPayments() {
+    const r = await api("?view=payments"); RZP = r.razorpay;
+    const list = r.payments.filter(p => !payFilter || p.Payment_Status === payFilter);
+    show(h("div", { class: "row sp" }, h("h1", { text: "Payments" }), h("span", { class: "chip " + (RZP ? "green" : "orange"), text: RZP ? "Razorpay links: on" : "Razorpay links: off — paste links" })),
+      h("div", { class: "row" }, ["Pending", "Paid", "Cancelled", ""].map(s => h("button", { class: "btn sm " + (payFilter === s ? "" : "soft"), onclick: () => { payFilter = s; showPayments(); } }, s || "All"))),
+      h("p", { class: "muted", text: "To ask someone to pay, go to Members & links → Payment / renewal." }),
+      list.length ? h("div", { class: "card", style: "overflow:auto" }, h("table", {}, h("thead", {}, h("tr", {}, ["Member", "Plan", "Amount", "Starts", "Status", "Link", ""].map(t => h("th", { text: t })))),
+        h("tbody", {}, list.map(p => h("tr", {}, h("td", {}, h("strong", { text: p.Member?.name || "" }), h("div", { class: "muted", text: `${p.Payment_Kind || ""} · by ${p.Requested_By || ""}` })),
+          h("td", { text: p.Plan?.name || "" }), h("td", { text: "₹" + (p.Amount || 0) }), h("td", { text: fmt(p.Start_Date) }),
+          h("td", {}, h("span", { class: "chip " + (p.Payment_Status === "Paid" ? "green" : p.Payment_Status === "Pending" ? "orange" : "red"), text: p.Payment_Status }),
+            p.Paid_On ? h("div", { class: "muted", text: `${fmt(p.Paid_On)} · ${p.Payment_Mode || ""}` }) : null),
+          h("td", {}, p.Payment_Link ? h("a", { href: p.Payment_Link, target: "_blank", rel: "noopener", text: "Open" }) : "—"),
+          h("td", {}, p.Payment_Status === "Pending" ? h("div", { class: "row" },
+            h("button", { class: "btn sm", onclick: async () => { const mode = prompt("How was it paid? (Cash, UPI, Cheque, Razorpay, Other)", "Razorpay"); if (mode === null) return; const ref = prompt("Reference / transaction ID (optional)", "") || "";
+              try { const x = await api("", { action: "markPaid", id: p.id, mode: ["Cash", "UPI", "Cheque", "Razorpay", "Other"].find(v => v.toLowerCase() === mode.trim().toLowerCase()) || "Other", reference: ref }); toast(`Paid ✓ Membership ${fmt(x.start)} – ${fmt(x.end)}`); MEM = null; showPayments(); } catch (e) { toast(e.message); } } }, "Mark as paid"),
+            h("button", { class: "btn red sm", onclick: async () => { if (!confirm("Cancel this payment request? It disappears from her app.")) return; await api("", { action: "cancelPayment", id: p.id }); showPayments(); } }, "Cancel")) : null))))))
+        : h("div", { class: "card" }, h("p", { text: "Nothing here." })));
+  }
+
+  // ---------- New member ----------
+  async function newMemberForm() {
+    if (!CLUBS.length) await loadClubs();
+    const f = {}; const inp = (k, label, type = "text", attrs = {}) => h("label", { class: "field" }, h("span", { text: label }), f[k] = h("input", { type, ...attrs }));
+    const club = h("select", {}, CLUBS.map(c => h("option", { value: c.id }, c.name)));
+    const sel = (k, label, opts) => h("label", { class: "field" }, h("span", { text: label }), f[k] = h("select", {}, h("option", { value: "" }, "—"), opts.map(o => h("option", { value: o }, o))));
+    const dlg = h("dialog", {}, h("div", { class: "in" }, h("h2", { text: "New member" }),
+      h("div", { class: "form" }, inp("first", "First name *"), inp("last", "Last name"), inp("phone", "Mobile number * (10 digits)", "tel"), inp("email", "Email", "email"),
+        inp("dob", "Date of birth", "date"), sel("gender", "Gender", ["Female", "Male"]), h("label", { class: "field" }, h("span", { text: "Club *" }), club),
+        sel("classique", "Member of The Classique Club?", ["Yes", "No"]), inp("emName", "Emergency contact name"), inp("emPhone", "Emergency contact phone", "tel"),
+        sel("emRel", "Relationship", ["Family", "Friend", "Legal Guardian"]), sel("source", "How she heard of us", ["Instagram", "Referral", "Demo", "Classique Club", "Personal Network", "Staff / Zealver Network"]),
+        inp("sourceDetails", "Details (e.g. who referred her)"), inp("trial", "Trial class date (if trial)", "date"),
+        h("label", { class: "field wide" }, h("span", { text: "Address" }), f.address = h("textarea", { rows: 2 })),
+        sel("mediaConsent", "OK to appear in photos / videos?", ["Yes", "No"])),
+      h("div", { class: "row" }, h("button", { class: "btn soft", onclick: () => dlg.close() }, "Cancel"),
+        h("button", { class: "btn", onclick: async () => {
+          const member = { club: club.value }; for (const [k, el] of Object.entries(f)) member[k] = el.value.trim();
+          try { const r = await api("", { action: "newMember", member }); dlg.close(); MEM = null; toast("Member added ✓");
+            const m = { id: r.id, name: [member.first, member.last].filter(Boolean).join(" "), first: member.first, club: clubName(club.value), code: r.code, renews: "" };
+            if (!member.trial && confirm("Send her the first payment now?")) paymentForm(m, "New member"); else showMembers();
+          } catch (e) { toast(e.message); } } }, "Save member"))));
+    dlg.addEventListener("close", () => dlg.remove()); document.body.append(dlg); dlg.showModal();
+  }
+
+  // ---------- Attendance ----------
+  let attDate = today;
+  async function showAttendance() {
+    if (!CLUBS.length) await loadClubs();
+    const r = await api(`?view=attendanceList&club=${clubId}&date=${attDate}`);
+    const boxes = r.members.map(m => [m, h("input", { type: "checkbox", checked: m.marked ? (m.marked === "Present" ? true : null) : m.coming ? true : null, disabled: m.marked ? true : null })]);
+    const staffBoxes = r.staff.map(s => [s, h("input", { type: "checkbox" })]);
+    const trials = [];
+    const trialRow = () => { const t = { first: h("input", { placeholder: "First name" }), last: h("input", { placeholder: "Last name" }), phone: h("input", { type: "tel", placeholder: "Mobile" }) }; trials.push(t); return h("div", { class: "row" }, t.first, t.last, t.phone); };
+    const trialBox = h("div", { style: "display:grid;gap:6px" });
+    show(
+      h("div", { class: "row sp" }, h("h1", { text: "Attendance" }), h("div", { class: "row" },
+        h("select", { onchange: e => { clubId = e.target.value; showAttendance(); } }, CLUBS.map(c => h("option", { value: c.id, selected: c.id === clubId ? true : null }, c.name))),
+        h("input", { type: "date", value: attDate, onchange: e => { attDate = e.target.value; showAttendance(); } }))),
+      r.alreadySaved ? h("div", { class: "card", style: "background:#FFF0E3" }, h("strong", { text: "Some attendance is already saved for this date." }), h("span", { class: "muted", text: "Members already marked are greyed out and won't be counted twice." })) : null,
+      h("div", { class: "card" }, h("div", { class: "row sp" }, h("strong", { text: `Members (${r.members.length})` }), h("span", { class: "muted", text: "Ticked = present. Those who tapped “I'm coming” are ticked for you." })),
+        r.members.length ? h("table", {}, h("tbody", {}, boxes.map(([m, b]) => h("tr", {}, h("td", {}, h("label", { class: "row" }, b, h("strong", { text: m.name }))),
+          h("td", {}, m.coming ? h("span", { class: "chip green", text: "said coming" }) : null, m.marked ? h("span", { class: "chip", text: "saved: " + m.marked } ) : null),
+          h("td", { class: "muted", text: `${m.left ?? "?"} of ${m.allowed ?? "?"} sessions left · until ${fmt(m.end)}` })))))
+          : h("p", { class: "muted", text: "No members with a running membership on this date for this club." })),
+      h("div", { class: "card" }, h("strong", { text: "Staff present" }), staffBoxes.length ? h("div", { class: "row" }, staffBoxes.map(([s, b]) => h("label", { class: "row" }, b, s.name))) : h("p", { class: "muted", text: "No staff in the HR section." })),
+      h("div", { class: "card" }, h("strong", { text: "Walk-in trial class" }), h("p", { class: "muted", text: "Each one becomes a member record with today as her trial date (and gets an app link)." }), trialBox,
+        h("button", { class: "btn soft sm", onclick: () => trialBox.append(trialRow()) }, "＋ Add a trial person")),
+      h("div", { class: "row" }, h("button", { class: "btn", onclick: async () => {
+        const present = boxes.filter(([m, b]) => b.checked && !m.marked).map(([m]) => ({ id: m.id, subId: m.subId, left: m.left }));
+        const absent = boxes.filter(([m, b]) => !b.checked && !m.marked).map(([m]) => ({ id: m.id }));
+        if (!present.length) return toast("Tick at least one member who came.");
+        if (!confirm(`Save attendance for ${fmt(attDate)}: ${present.length} present, ${absent.length} absent? One session is used for each member present.`)) return;
+        try { const x = await api("", { action: "saveAttendance", club: clubId, date: attDate, present, absent, staff: staffBoxes.filter(([, b]) => b.checked).map(([s]) => s.id),
+            trials: trials.map(t => ({ first: t.first.value.trim(), last: t.last.value.trim(), phone: t.phone.value.trim() })).filter(t => t.first) });
+          toast(`Saved ✓ ${x.present} present, ${x.absent} absent${x.trials ? `, ${x.trials} trial` : ""}`); showAttendance(); } catch (e) { toast(e.message); } } }, "Save attendance")));
   }
 
   (async () => { if (A.ticket) { try { await loadClubs(); } catch {} } render(); })();

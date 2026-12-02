@@ -1,4 +1,4 @@
-import { zpost, coql, q } from "./zoho.js";
+import { zpost, coql, q, trig } from "./zoho.js";
 
 // Turns what members do in the app into proper Zoho records the team can see, filter and report on,
 // and reads what the team enters (classes, news, photos) for each club.
@@ -47,7 +47,7 @@ const CHALLENGE_GOALS = { walk: 7, dance: 14, steps: 7, km100: 100, balance: 14,
 
 async function upsert(module, key, rows) {
   for (let i = 0; i < rows.length; i += 100) {
-    const r = await zpost(`/${module}/upsert`, { data: rows.slice(i, i + 100), duplicate_check_fields: [key], trigger: ["workflow"] });
+    const r = await zpost(`/${module}/upsert`, { data: rows.slice(i, i + 100), duplicate_check_fields: [key], trigger: trig() });
     (r.data || []).forEach((x, j) => { if (x.status !== "success") console.error(module, "upsert failed", JSON.stringify(x), JSON.stringify(rows[i + j]).slice(0, 200)); });
   }
 }
@@ -111,5 +111,5 @@ export async function feedbackRecord(member, entry) {
     Message: String(msg).slice(0, 30000) || null,
     ...(entry.type === "story" ? { OK_to_Share: entry.consent === "Yes" ? "Yes" : "No" } : {}),
     Feedback_Status: "New", Details: Object.keys(extra).length ? JSON.stringify(extra, null, 1).slice(0, 30000) : null,
-  }], trigger: ["workflow"] });
+  }], trigger: trig() });
 }

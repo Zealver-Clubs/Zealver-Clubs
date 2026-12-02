@@ -1,5 +1,6 @@
-import { hasZoho, zget, zput, zpost, coql, q } from "./zoho.js";
+import { hasZoho, zget, zput, zpost, coql, q, trig } from "./zoho.js";
 import { clubContent, syncRecords, feedbackRecord } from "./records.js";
+import { memberPayments } from "./payments.js";
 
 // Everything about one member that the app needs, read from Zoho (or from the demo list when Zoho isn't set up).
 
@@ -120,6 +121,7 @@ export async function loadMember(id) {
     sessionsLeft: latest?.Pending_Session_Count != null ? Number(latest.Pending_Session_Count) : null,
     sessionsTotal: latest?.Allowed_Session_Count != null ? Number(latest.Allowed_Session_Count) : null,
     attendedDates, appData, clubTypeId, ...content,
+    payments: await memberPayments(id).catch(e => { console.error(e); return []; }),
     events: club === "south" ? await southEvents() : undefined,
   };
 }
@@ -172,7 +174,7 @@ export async function sendToTeam(id, member, entry) {
       Last_Name: String(entry.friendName || "Friend").slice(0, 80), Mobile: digits(entry.friendPhone),
       Lead_Source: "External Referral", Referred_By_Member: id,
       Description: `Referred by ${member.name} through the member app. She has checked that we may contact her friend.`,
-    }], trigger: ["workflow"] });
+    }], trigger: trig() });
     return;
   }
   await feedbackRecord(member, entry);

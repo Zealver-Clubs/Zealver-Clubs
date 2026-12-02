@@ -43,6 +43,10 @@ const MODULES = [
   ["App_Challenge_Entries", "Challenge Entries", "Challenge Entry", [look("Member", "Members", "Challenge Entries"), pick("Challenge", ...CHALLENGES), text("Challenge ID", 40),
     date("Start Date"), dec("Progress"), dec("Goal"), pick("Entry Status", "In progress", "Finished", "Left"), text("Entry Key", 120, true)]],
   ["App_News", "App News", "App News", [area("Message"), multi("Clubs", ...CLUBS), date("Show From"), date("Show Until"), text("Emoji", 10)]],
+  ["App_Payments", "App Payments", "App Payment", [look("Member", "Members", "App Payments"), look("Plan", "Plans_Module", "App Payments"),
+    pick("Payment Kind", "Renewal", "New member", "Event"), dec("Amount"), date("Start Date"), url("Payment Link"), text("Razorpay Link ID", 60),
+    pick("Payment Status", "Pending", "Paid", "Cancelled"), date("Paid On"), pick("Payment Mode", "Razorpay", "UPI", "Cash", "Cheque", "Other"),
+    text("Payment Reference", 120), look("Subscription Created", "Subscription", "App Payments"), text("Requested By", 60)]],
   ["App_Photos", "App Photos", "App Photo", [multi("Clubs", ...CLUBS), url("Photo Link"), text("Caption"), date("Photo Date")]],
 ];
 

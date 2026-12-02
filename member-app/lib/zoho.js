@@ -43,3 +43,8 @@ export const coql = async q => (await zpost("/coql", { select_query: q })).data 
 
 // Values put inside a COQL query: keep only safe characters.
 export const q = v => String(v).replace(/[^0-9A-Za-z+ ._@-]/g, "");
+
+// Zoho's own automatic rules (invoice and welcome emails, end dates, session deduction) run only when
+// ZOHO_RUN_WORKFLOWS=true — keep it off in the practice copy so no real member gets a test email.
+export const runWorkflows = () => process.env.ZOHO_RUN_WORKFLOWS === "true";
+export const trig = () => (runWorkflows() ? ["workflow"] : []);
