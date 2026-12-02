@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Join Zealver Clubs</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@600;700&family=Mukta:wght@400;500;600;700&display=swap">
+<style>
+:root { --bg:#F6F6F7; --surface:#fff; --line:#DADDE1; --ink:#26282B; --muted:#646A72; --orange:#F07F1A; --orange-soft:#FFF0E3; --green:#2E8657; --green-soft:#E3F4EA; --red:#C0394F; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:18px/1.45 "Mukta", "Segoe UI", sans-serif; }
+main { max-width:560px; margin:0 auto; padding:20px 16px 60px; }
+h1, h2 { font-family:"Poppins", sans-serif; line-height:1.2; }
+h1 { font-size:28px; margin:12px 0 4px; } h2 { font-size:21px; margin:26px 0 8px; }
+.sub { color:var(--muted); margin:0 0 10px; }
+.logo { height:46px; }
+.field { display:grid; gap:4px; margin:12px 0; font-weight:600; }
+.field input, .field select { font:inherit; font-weight:400; padding:12px 14px; border:2px solid var(--line); border-radius:14px; background:var(--surface); min-height:54px; }
+.opt { display:flex; gap:12px; align-items:center; background:var(--surface); border:2px solid var(--line); border-radius:16px; padding:12px 14px; margin:8px 0; cursor:pointer; }
+.opt:has(input:checked) { border-color:var(--orange); background:var(--orange-soft); }
+.opt input { width:26px; height:26px; flex:none; accent-color:var(--orange); }
+.opt .t { flex:1; } .opt small { display:block; color:var(--muted); }
+.price { text-align:right; font-weight:700; } .price s { display:block; color:var(--muted); font-weight:400; font-size:15px; }
+.btn { display:block; width:100%; border:0; border-radius:16px; min-height:58px; font:700 19px "Mukta", sans-serif; background:var(--orange); color:#fff; margin-top:16px; cursor:pointer; }
+.btn:disabled { opacity:.5; }
+.total { font-size:20px; font-weight:700; margin-top:14px; }
+.err { color:var(--red); font-weight:600; min-height:1.4em; }
+.note { color:var(--muted); font-size:16px; }
+.hp { position:absolute; left:-9999px; }
+.row2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+</style>
+</head>
+<body>
+<main>
+  <img class="logo" src="/icon.svg" alt="Zealver Clubs">
+  <h1>Join Zealver Clubs 🌸</h1>
+  <p class="sub">Healthy-ageing clubs for women 60+. Fill this in, pay by UPI, and your Zealver app opens straight away.</p>
+  <form id="f" novalidate>
+    <h2>About you</h2>
+    <div class="row2">
+      <label class="field">First name *<input name="first" autocomplete="given-name" required></label>
+      <label class="field">Last name<input name="last" autocomplete="family-name"></label>
+    </div>
+    <label class="field">Mobile number (WhatsApp) *<input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="10-digit number" required></label>
+    <label class="field">Email (optional)<input name="email" type="email" autocomplete="email"></label>
+    <label class="field">Date of birth (optional)<input name="dob" type="date"></label>
+    <h2>Emergency contact</h2>
+    <label class="field">Name *<input name="emName" required></label>
+    <div class="row2">
+      <label class="field">Mobile number *<input name="emPhone" type="tel" inputmode="tel" required></label>
+      <label class="field">Relationship<select name="emRel"><option value="">—</option><option>Family</option><option>Friend</option><option>Legal Guardian</option></select></label>
+    </div>
+    <h2>Your club</h2>
+    <div id="clubs"><p class="note">Loading clubs…</p></div>
+    <div id="plansBox" hidden><h2 id="plansTitle">Your plan</h2><p class="note" id="tiers"></p><div id="plans"></div>
+      <label class="field" id="startBox">Start date<input name="start" type="date"></label>
+      <div class="total" id="total"></div></div>
+    <h2>A little more</h2>
+    <label class="field">How did you hear about Zealver?<select name="source" id="source"><option value="">—</option></select></label>
+    <label class="field">May we share class photos and videos that include you?<select name="mediaConsent"><option value="">—</option><option>Yes</option><option>No</option></select></label>
+    <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+    <button class="btn" id="go" type="submit">Continue to payment</button>
+    <p class="err" id="err" role="alert"></p>
+    <p class="note">Questions? Call or WhatsApp <a href="tel:+919152158933">+91 91521 58933</a>.</p>
+  </form>
+</main>
+<script>
+(() => {
+  const $ = s => document.querySelector(s), f = $("#f"), err = $("#err");
+  const rs = n => "₹" + Number(n || 0).toLocaleString("en-IN");
+  const CYCLE = { Monthly: "Monthly", Quarterly: "3 months", "Class Pass": "Class Pass · 12 classes, use within 3 months", Once: "One event" };
+  let D = null, club = null;
+  const el = (tag, attrs = {}, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === "text") n.textContent = v; else if (v != null && v !== false) n.setAttribute(k, v === true ? "" : v); } n.append(...kids.filter(k => k != null)); return n; };
+  const chosen = () => [...document.querySelectorAll("#plans input:checked")].map(i => club.plans.find(p => p.id === i.value));
+  function total() {
+    const c = chosen(); if (!c.length) return $("#total").textContent = "";
+    if (c.length > 1) { const pct = ([...D.tiers].reverse().find(t => c.length >= t.n) || { pct: 0 }).pct; $("#total").textContent = `Total ${rs(Math.round(c.reduce((a, p) => a + p.fullAmount, 0) * (1 - pct / 100)))}${pct ? ` (${pct}% off for ${c.length} events)` : ""}`; }
+    else $("#total").textContent = `Total ${rs(c[0].price)}`;
+  }
+  function pickClub(c) {
+    club = c; const events = c.plans.every(p => p.cycle === "Once");
+    $("#plansBox").hidden = false; $("#plansTitle").textContent = events ? "Choose your events" : "Choose your plan";
+    $("#tiers").textContent = events ? `Book 2 or more together and save: ${D.tiers.filter(t => t.pct).map(t => `${t.n}+ events ${t.pct}% off`).join(", ")}.` : "";
+    $("#startBox").hidden = events;
+    $("#plans").replaceChildren(...c.plans.sort((a, b) => (a.eventDate || a.cycle).localeCompare(b.eventDate || b.cycle)).map(p => {
+      const inp = el("input", { type: events ? "checkbox" : "radio", name: "plan", value: p.id }); inp.addEventListener("change", total);
+      return el("label", { class: "opt" }, inp, el("span", { class: "t" }, el("strong", { text: p.cycle === "Once" ? p.name : CYCLE[p.cycle] || p.cycle }), el("small", { text: p.cycle === "Once" ? "South Mumbai" : `${p.name} · ${p.sessions} classes` })),
+        el("span", { class: "price" }, p.price < p.fullAmount ? el("s", { text: rs(p.fullAmount) }) : null, rs(p.price)));
+    }));
+    total();
+  }
+  const NAMES = { SoBo: "South Mumbai (SoBo)", Online: "Online, from home", "Andheri Classique Club": "Andheri (The Classique Club)" };
+  fetch("/api/join").then(r => r.json()).then(d => {
+    D = d; if (!d.clubs) { $("#clubs").replaceChildren(el("p", { class: "err", text: d.error || "Sign-up isn't open right now. Please call +91 91521 58933." })); $("#go").disabled = true; return; }
+    $("#clubs").replaceChildren(...d.clubs.map(c => { const inp = el("input", { type: "radio", name: "club", value: c.id }); inp.addEventListener("change", () => pickClub(c));
+      return el("label", { class: "opt" }, inp, el("span", { class: "t" }, el("strong", { text: NAMES[c.name] || c.name }))); }));
+    d.sources.forEach(s => $("#source").append(el("option", { text: s })));
+    f.start.value = new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 10);
+  }).catch(() => $("#clubs").replaceChildren(el("p", { class: "err", text: "Couldn't load. Please check your internet and refresh." })));
+  f.addEventListener("submit", async e => {
+    e.preventDefault(); err.textContent = "";
+    const v = Object.fromEntries(new FormData(f));
+    if (!v.first.trim() || v.phone.replace(/\D/g, "").length < 10) return err.textContent = "Please type your first name and 10-digit mobile number.";
+    if (!v.emName.trim() || v.emPhone.replace(/\D/g, "").length < 10) return err.textContent = "Please give an emergency contact name and 10-digit number.";
+    if (!club || !chosen().length) return err.textContent = "Please choose your club and plan.";
+    $("#go").disabled = true; err.textContent = "Saving…";
+    const r = await fetch("/api/join", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...v, planIds: chosen().map(p => p.id) }) }).then(x => x.json().then(d => ({ ok: x.ok, ...d }))).catch(() => ({ ok: false, error: "Couldn't connect. Please try again." }));
+    if (!r.ok || !r.code) { $("#go").disabled = false; return err.textContent = r.error || "Something went wrong. Please try again."; }
+    location.href = "/#m=" + r.code;
+  });
+})();
+</script>
+</body>
+</html>

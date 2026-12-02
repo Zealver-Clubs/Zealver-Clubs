@@ -103,6 +103,7 @@ export async function loadMember(id) {
     start = addDays(trialDate, -7); end = addDays(trialDate, 6);
   }
   if (rec.Is_Active === false && status === "active") status = "expired";
+  if (!subs.length && status === "expired") status = "new"; // joined, first payment not made yet
 
   let attendedDates = [];
   try {

@@ -1,5 +1,6 @@
 import { readJson, send, makeTicket } from "../lib/http.js";
 import { findMemberId, loadMember } from "../lib/members.js";
+import { upiInfo } from "../lib/payments.js";
 
 // Sign in with a personal link code (…#m=CODE) or, when the Zealver team sets up a phone in class, a mobile number.
 export default async function handler(req, res) {
@@ -11,7 +12,7 @@ export default async function handler(req, res) {
     if (!id) return send(res, 404, { error: "not-found" });
     const member = await loadMember(id);
     if (!member) return send(res, 404, { error: "not-found" });
-    send(res, 200, { ticket: makeTicket(id), member });
+    send(res, 200, { ticket: makeTicket(id), member, upi: upiInfo() });
   } catch (e) {
     console.error(e);
     send(res, 500, { error: "server" });

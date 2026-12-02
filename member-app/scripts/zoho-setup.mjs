@@ -46,7 +46,11 @@ const MODULES = [
   ["App_Payments", "App Payments", "App Payment", [look("Member", "Members", "App Payments"), look("Plan", "Plans_Module", "App Payments"),
     pick("Payment Kind", "Renewal", "New member", "Event"), dec("Amount"), date("Start Date"), url("Payment Link"), text("Razorpay Link ID", 60),
     pick("Payment Status", "Pending", "Paid", "Cancelled"), date("Paid On"), pick("Payment Mode", "Razorpay", "UPI", "Cash", "Cheque", "Other"),
-    text("Payment Reference", 120), look("Subscription Created", "Subscription", "App Payments"), text("Requested By", 60)]],
+    text("Payment Reference", 120), look("Subscription Created", "Subscription", "App Payments"), text("Requested By", 60),
+    { field_label: "Member Says Paid", data_type: "datetime" }, text("Member Payment Note", 120),
+    pick("Team Check", "To check", "Received", "Not received"), text("Plan IDs", 255), text("Subscription IDs", 255)]],
+  ["App_Reports", "App Reports", "App Report", [pick("Report Type", "Weekly payments", "Renewals due", "Attendance reminder", "GST"), text("Report Key", 60, true),
+    date("Period From"), date("Period To"), dec("Total Amount"), num("Row Count"), area("Summary", true), area("Report CSV", true)]],
   ["App_Photos", "App Photos", "App Photo", [multi("Clubs", ...CLUBS), url("Photo Link"), text("Caption"), date("Photo Date")]],
 ];
 
@@ -70,5 +74,6 @@ for (const [api, plural, singular, fields] of MODULES) {
   }
   await addFields(api, fields);
 }
+await addFields("HR", [text("Staff Role", 60), { field_label: "Staff Left", data_type: "boolean" }]);
 await addFields("Leads", [look("Referred By Member", "Members", "Referrals")]);
 await addFields("Members", [text("App Code", 20, true), area("App Data", true), date("App Trial Class Date"), { field_label: "App Last Seen", data_type: "datetime" }]);

@@ -47,17 +47,86 @@
   let ME = null, CREWS = {}, BOOTING = true;
   // What the Zealver team enters in the admin view (Zoho): this club's classes, news and photos.
   let SCHEDULE = [], NEWS = [], PHOTOS = [], PAYMENTS = [];
-  // Payment requests from the Zealver team: "Pay now" until paid, then "Paid ✓" for a week.
+  // Payments: "Pay by UPI" (or the team's link), then "I've paid" — her membership starts straight away and the team checks
+  // the money arrived. "Paid ✓" shows for a week. No Razorpay needed.
+  let UPI = null;
+  const rupees = n => "₹" + Number(n || 0).toLocaleString("en-IN");
+  const upiHref = p => `upi://pay?pa=${encodeURIComponent(UPI.id)}&pn=${encodeURIComponent(UPI.name)}&am=${p.amount}&cu=INR&tn=${encodeURIComponent(("Zealver " + first() + " " + p.plan).slice(0, 60))}`;
+  const pending = () => PAYMENTS.filter(p => p.status === "Pending");
   function payCards() {
     return PAYMENTS.map(p => p.status === "Pending"
       ? h("div", { class: "card orange", style: "margin-top:14px" },
-          h("strong", { style: "font-size:19px", text: `💳 Payment due: ₹${p.amount.toLocaleString("en-IN")}` }),
+          h("strong", { style: "font-size:19px", text: `💳 Payment due: ${rupees(p.amount)}` }),
           h("p", { style: "font-size:17px", text: `${p.plan}${p.start ? " · from " + fmt(p.start, { day: "numeric", month: "long" }) : ""}` }),
-          h("a", { class: "btn full", href: p.link, target: "_blank", rel: "noopener" }, "Pay now"),
-          h("p", { class: "note", text: "After paying, come back to this app. It shows “Paid” once the payment is confirmed." }))
+          p.link ? h("a", { class: "btn full", href: p.link, target: "_blank", rel: "noopener" }, "Pay now") : null,
+          UPI ? h("a", { class: "btn full" + (p.link ? " line" : ""), style: "margin-top:8px", href: upiHref(p) }, `Pay ${rupees(p.amount)} by UPI`) : null,
+          UPI ? h("p", { class: "note", text: `Or pay to UPI ID ${UPI.id} (${UPI.name}) from any UPI app.` }) : null,
+          !p.link && !UPI ? h("p", { style: "font-size:17px", text: "Pay the Zealver team by UPI, bank transfer or cash, the usual way." }) : null,
+          h("button", { class: "btn green full", style: "margin-top:8px", onclick: () => openSheet("paid", p) }, "✅ I've paid"),
+          h("p", { class: "note", text: "Once you've paid, tap “I've paid”. Your membership starts straight away." }))
       : h("div", { class: "card green", style: "margin-top:14px" },
-          h("strong", { style: "font-size:19px", text: `✅ Paid ₹${p.amount.toLocaleString("en-IN")}. Thank you!` }),
-          h("p", { style: "font-size:17px", text: `${p.plan}${p.start ? " · from " + fmt(p.start, { day: "numeric", month: "long" }) : ""}` })));
+          h("strong", { style: "font-size:19px", text: `✅ Paid ${rupees(p.amount)}. Thank you!` }),
+          h("p", { style: "font-size:17px", text: `${p.plan}${p.start ? " · from " + fmt(p.start, { day: "numeric", month: "long" }) : ""}` }),
+          p.toCheck ? h("p", { class: "note", text: "Your membership has started. The Zealver team will confirm your payment." }) : null));
+  }
+  // "Renew" / "Choose your plan" when there's nothing to pay yet.
+  const renewButton = (label = "Renew my membership") => h("button", { class: "btn full", onclick: () => openSheet("plans") }, label);
+  async function refreshMe() { const r = await api("me").catch(() => null); if (r && r.ok) useMember(r); render(); }
+  function paidPanel(p) {
+    const note = h("input", { type: "text", autocomplete: "off", placeholder: "e.g. UPI reference, or “cash to Priya”" });
+    const err = h("p", { class: "err", role: "alert" });
+    const btn = h("button", { class: "btn full", onclick: async () => {
+      btn.disabled = true; err.textContent = "Saving…";
+      const r = await api("pay", { action: "paid", id: p.id, note: note.value }).catch(() => ({ ok: false }));
+      if (!r.ok) { btn.disabled = false; err.textContent = r.error && r.error !== "server" ? r.error : "Couldn't save. Please check your internet and try again."; return; }
+      sheetK = null; await refreshMe(); toast("Thank you! Your membership has started 🎉");
+    } }, "Yes, I've paid");
+    return [h("h2", { class: "h", text: `Have you paid ${rupees(p.amount)}?` }),
+      h("p", { style: "font-size:18px", text: `For ${p.plan}. Your membership starts straight away, and the Zealver team will check the payment.` }),
+      h("label", { class: "field" }, h("span", { text: "Payment reference (optional)" }), note), btn, err,
+      h("button", { class: "btn line full", onclick: closeSheet }, "Not yet")];
+  }
+  const CYCLE = { Monthly: "Monthly", Quarterly: "3 months", "Class Pass": "Class Pass · use within 3 months", Once: "One event" };
+  function plansPanel() {
+    const box = h("div", {}, h("p", { class: "sub", text: "Loading plans…" }));
+    api("pay").then(r => {
+      if (!r.ok || !r.plans?.length) { box.replaceChildren(h("p", { style: "font-size:18px", text: r.ok ? "There are no plans to choose right now. Please ask the Zealver team." : "Couldn't load the plans. Please try again." })); return; }
+      if ("upi" in r) UPI = r.upi;
+      const multi = r.plans.every(p => p.cycle === "Once"), sel = new Set();
+      const total = h("p", { style: "font-size:19px;font-weight:700;margin:10px 0" }), err = h("p", { class: "err", role: "alert" });
+      const go = h("button", { class: "btn full", disabled: true }, "Continue to payment");
+      const upd = () => {
+        const ch = r.plans.filter(p => sel.has(p.id)); go.disabled = !ch.length;
+        if (!ch.length) { total.textContent = ""; return; }
+        if (ch.length > 1) { const base = ch.reduce((a, p) => a + p.fullAmount, 0), pct = ([...r.tiers].reverse().find(t => ch.length >= t.n) || { pct: 0 }).pct;
+          total.textContent = `Total ${rupees(Math.round(base * (1 - pct / 100)))}${pct ? ` (${pct}% off for ${ch.length} events)` : ""}`; }
+        else total.textContent = `Total ${rupees(ch[0].price)}`;
+      };
+      const rows = r.plans.map(p => { const inp = h("input", { type: multi ? "checkbox" : "radio", name: "plan", style: "width:26px;height:26px;flex:none" });
+        inp.addEventListener("change", () => { if (!multi) sel.clear(); inp.checked ? sel.add(p.id) : sel.delete(p.id); upd(); });
+        return h("label", { class: "card", style: "display:flex;gap:12px;align-items:center;margin-top:10px;cursor:pointer" }, inp,
+          h("div", { style: "flex:1" }, h("strong", { style: "font-size:18px", text: p.cycle === "Once" ? p.name : CYCLE[p.cycle] || p.cycle }),
+            h("div", { class: "note", text: p.cycle === "Once" ? "South Mumbai event" : `${p.name} · ${p.sessions} classes` })),
+          h("div", { style: "text-align:right" }, p.price < p.fullAmount ? h("div", { class: "note", style: "text-decoration:line-through", text: rupees(p.fullAmount) }) : null,
+            h("strong", { style: "font-size:18px", text: rupees(p.price) }))); });
+      go.addEventListener("click", async () => {
+        go.disabled = true; err.textContent = "Getting your payment ready…";
+        const x = await api("pay", { action: "request", planIds: [...sel] }).catch(() => ({ ok: false }));
+        if (!x.ok) { go.disabled = false; err.textContent = x.error && x.error !== "server" ? x.error : "Couldn't do that. Please try again."; return; }
+        sheetK = null; await refreshMe(); toast("Your payment is ready below 👇");
+      });
+      box.replaceChildren(...(multi ? [h("p", { class: "note", text: `Book 2 or more events together and save: ${r.tiers.filter(t => t.pct).map(t => `${t.n}+ events ${t.pct}% off`).join(", ")}.` })] : []), ...rows, total, go, err);
+    });
+    return [h("h2", { class: "h", text: me().club === "south" ? "Book your events" : "Choose your plan" }), box];
+  }
+  function welcomePay() {
+    return h("div", { class: "hero" },
+      h("span", { class: "logo-wrap" }, h("img", { class: "logo", style: "height:50px", src: LOGO, alt: "Zealver Clubs" })),
+      h("div", { style: "font-size:56px", text: "🌸" }),
+      h("h1", { class: "h", text: `Welcome to Zealver, ${first()}!` }),
+      h("p", { class: "sub", style: "font-size:19px", text: "One last step: pay for your membership. Your app opens as soon as you tap “I've paid”." }),
+      pending().length ? h("div", { style: "text-align:left;width:100%" }, ...payCards()) : renewButton("Choose your plan"),
+      h("a", { class: "btn line full", href: "tel:+919152158933" }, "📞 Call +91 91521 58933"));
   }
   const classOn = d => SCHEDULE.find(c => c.date === d && !c.cancelled);
   const ytId = u => (String(u || "").match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([\w-]{11})/) || [])[1];
@@ -161,7 +230,7 @@
   function useMember(r) {
     const m = r.member;
     if (S.memberId && S.memberId !== m.id) { const token = S.token; S = fresh(); S.token = token; }
-    S.memberId = m.id; ME = m; CREWS = r.crews || CREWS;
+    S.memberId = m.id; ME = m; CREWS = r.crews || CREWS; if ("upi" in r) UPI = r.upi;
     SCHEDULE = m.schedule || []; NEWS = m.news || []; PHOTOS = m.photos || []; PAYMENTS = m.payments || []; applySchedule();
     if (m.events && Object.keys(m.events).length) CLUBS.south.events = m.events;
     // Server copy wins unless this phone has changes it hasn't sent yet.
@@ -176,8 +245,8 @@
     const r = await api("login", by).catch(() => ({ ok: false, error: "offline" }));
     if (!r.ok) return r;
     S.token = r.ticket; S.tab = "home";
-    useMember({ member: r.member });
-    api("me").then(x => { if (x.ok) { CREWS = x.crews || {}; render(); } }).catch(() => {});
+    useMember({ member: r.member, upi: r.upi });
+    api("me").then(x => { if (x.ok) { CREWS = x.crews || {}; UPI = x.upi || null; render(); } }).catch(() => {});
     return r;
   }
   async function boot() {
@@ -256,6 +325,7 @@
     if (BOOTING && !me()) app.append(h("div", { class: "hero" }, h("span", { class: "logo-wrap" }, h("img", { class: "logo", style: "height:50px", src: LOGO, alt: "Zealver Clubs" })), h("p", { class: "sub", text: "Opening your Zealver app…" })));
     else if (!me()) app.append(betaBar(), setup());
     else if (isTrial() && daysLeft() < 1) app.append(betaBar(), trialEnded());
+    else if (me().status === "new") app.append(betaBar(), welcomePay());
     else if (!["active", "trial"].includes(me().status)) app.append(betaBar(), suspended());
     else {
       app.append(betaBar(), h("div", { class: "top" },
@@ -326,8 +396,8 @@
       h("div", { style: "font-size:56px", text: "💃" }),
       h("h1", { class: "h", text: `We loved having you, ${first()}!` }),
       h("p", { class: "sub", style: "font-size:19px", text: `Your free trial week ended on ${fmt(me().end, { day: "numeric", month: "long" })}. Join Zealver to keep coming to class and keep everything in this app.` }),
-      PAYMENTS.some(p => p.status === "Pending") ? h("div", { style: "text-align:left;width:100%" }, ...payCards()) : null,
-      h("a", { class: "btn full", href: joinLink(), target: "_blank", rel: "noopener" }, "Join Zealver on WhatsApp"),
+      pending().length ? h("div", { style: "text-align:left;width:100%" }, ...payCards()) : renewButton("Join Zealver now"),
+      h("a", { class: "btn line full", href: joinLink(), target: "_blank", rel: "noopener" }, "Join Zealver on WhatsApp"),
       h("a", { class: "btn line full", href: "tel:+919152158933" }, "📞 Call +91 91521 58933"),
       h("button", { class: "btn line sm", onclick: () => openSheet("reset") }, "Zealver team: set up a different member"));
   }
@@ -339,7 +409,7 @@
     return h("div", { class: "card orange", style: "margin-top:14px" },
       h("strong", { style: "font-size:19px", text: "💃 Loved your trial? Join Zealver" }),
       h("p", { style: "font-size:17px", text: `Keep coming to class and keep your challenges, points and steps. Your trial app is open for ${n} more day${n === 1 ? "" : "s"}.` }),
-      h("a", { class: "btn full", href: joinLink(), target: "_blank", rel: "noopener" }, "Join Zealver"),
+      pending().length ? null : renewButton("Join Zealver"),
       h("a", { class: "btn line full", href: "tel:+919152158933" }, "📞 Call +91 91521 58933"));
   }
   function suspended() {
@@ -347,9 +417,9 @@
       h("span", { class: "logo-wrap" }, h("img", { class: "logo", style: "height:50px", src: LOGO, alt: "Zealver Clubs" })),
       h("div", { style: "font-size:56px", text: "🌷" }),
       h("h1", { class: "h", text: `We miss you, ${first()}!` }),
-      h("p", { class: "sub", style: "font-size:19px", text: `Your ${me().type.toLowerCase()} ended on ${fmt(me().end, { day: "numeric", month: "long" })}. The app opens again as soon as your renewal is confirmed.` }),
-      PAYMENTS.some(p => p.status === "Pending") ? h("div", { style: "text-align:left;width:100%" }, ...payCards())
-        : h("div", { class: "card", style: "text-align:left;width:100%" }, h("strong", { text: "How to renew" }), h("p", { style: "font-size:17px", text: "Renew with the Zealver team the usual way. Once it's confirmed, this app switches back on by itself." })),
+      h("p", { class: "sub", style: "font-size:19px", text: `Your ${me().type.toLowerCase()} ended on ${fmt(me().end, { day: "numeric", month: "long" })}. Renew below and the app opens again straight away.` }),
+      pending().length ? h("div", { style: "text-align:left;width:100%" }, ...payCards()) : renewButton(),
+      h("a", { class: "btn line full", href: "tel:+919152158933" }, "📞 Call +91 91521 58933"),
       h("button", { class: "btn line sm", onclick: () => openSheet("reset") }, "Zealver team: set up a different member"));
   }
 
@@ -452,7 +522,7 @@
       h("h1", { class: "h", text: `${greet()}, ${first()} 🌸` }),
       h("p", { class: "sub", text: `${fmt(TODAY)} · ${club().name}` }),
       ...payCards(),
-      isTrial() ? trialBanner() : daysLeft() <= 7 ? h("div", { class: "card orange", style: "margin-top:14px" }, h("strong", { text: `Membership renews in ${daysLeft()} day${daysLeft() === 1 ? "" : "s"}` }), h("p", { style: "font-size:16px", text: `On ${fmt(me().end, { day: "numeric", month: "long" })}. The Zealver team will remind you.` })) : null,
+      isTrial() ? trialBanner() : daysLeft() <= 7 ? h("div", { class: "card orange", style: "margin-top:14px" }, h("strong", { text: `Membership renews in ${daysLeft()} day${daysLeft() === 1 ? "" : "s"}` }), h("p", { style: "font-size:16px", text: `On ${fmt(me().end, { day: "numeric", month: "long" })}.` }), pending().length ? null : renewButton("Renew now")) : null,
       todayClass ? h("div", { class: "sec" }, h("div", { class: "lbl", text: "Today's class" }), classCard(todayClass, true)) : null,
       trialCard ? h("div", { class: "sec" }, h("div", { class: "lbl", text: "Your trial class" }), classCard(trialCard, true)) : null,
       rateCard(),
@@ -910,7 +980,7 @@
             h("dt", { text: "Booked on" }), h("dd", { text: fmt(m.start, { day: "numeric", month: "short", year: "numeric" }) }),
             h("dt", { text: "Trial class" }), h("dd", { text: fmt(m.trialDate, { day: "numeric", month: "short", year: "numeric" }) }),
             h("dt", { text: "Trial ends" }), h("dd", { text: fmt(m.end, { day: "numeric", month: "short", year: "numeric" }) })) : null,
-          isTrial() ? h("a", { class: "btn full", href: joinLink(), target: "_blank", rel: "noopener" }, "Join Zealver") : null,
+          isTrial() && !pending().length ? renewButton("Join Zealver") : null,
           isTrial() ? null : h("dl", { class: "kv", style: "margin:0" },
             h("dt", { text: "Club" }), h("dd", { text: club().name }),
             h("dt", { text: "Member since" }), h("dd", { text: fmt(m.since || m.start, { month: "long", year: "numeric" }) }),
@@ -958,6 +1028,8 @@
     else if (k === "connect") panel.append(...connectPanel());
     else if (k === "points") panel.append(...pointsPanel());
     else if (k === "refer") panel.append(...referPanel());
+    else if (k === "paid") panel.append(...paidPanel(sheetArg));
+    else if (k === "plans") panel.append(...plansPanel());
     else if (k === "crew") panel.append(...crewPanel(sheetArg));
     else if (k === "chswitch") { const f = CHALLENGES.find(x => x.id === sheetArg.from), t = CHALLENGES.find(x => x.id === sheetArg.to);
       panel.append(h("h2", { class: "h", text: `Switch to ${t.t}?` }), h("p", { style: "font-size:18px", text: `You'll leave ${f.t} and start ${t.t} from day 1.` }),

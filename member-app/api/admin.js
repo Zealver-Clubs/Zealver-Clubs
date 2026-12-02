@@ -2,7 +2,8 @@ import crypto from "node:crypto";
 import { readJson, send, makeTicket, readTicket } from "../lib/http.js";
 import { hasZoho, zget, zpost, zput, zdel, coql, q, trig, runWorkflows } from "../lib/zoho.js";
 import { todayIST, forgetClubContent } from "../lib/records.js";
-import { activePlans, createPaymentRequest, markPaid, checkRazorpay, hasRazorpay } from "../lib/payments.js";
+import { activePlans, createPaymentRequest, markPaid, checkRazorpay, hasRazorpay, notReceived, multiEventDiscount, upiInfo } from "../lib/payments.js";
+import { paymentsReport, paymentsCsv, renewalsDue, attendanceMissing, runDailyReports } from "../lib/reports.js";
 
 // The Zealver team's admin view: schedule, who's coming, members and links, news, inbox, challenges, photos.
 // Team members sign in with their own PIN, set in the ADMIN_USERS setting as "Name:PIN, Name:PIN".
@@ -129,19 +130,21 @@ export default async function handler(req, res) {
 
 
       // ---------- payments and renewals (replaces the ERP's payment links) ----------
-      case "plans": return send(res, 200, { plans: await activePlans(), razorpay: hasRazorpay() });
+      case "plans": return send(res, 200, { plans: await activePlans(), razorpay: hasRazorpay(), upi: upiInfo(), tiers: [2, 3, 5, 7].map(n => ({ n, pct: multiEventDiscount(n) })) });
       case "createPayment": {
         const b = body.payment || {};
         const appUrl = (req.headers["x-forwarded-proto"] || "https") + "://" + req.headers.host + "/";
-        const r = await createPaymentRequest({ memberId: b.memberId, planId: b.planId, amount: b.amount, start: b.start, link: (b.link || "").trim(), kind: b.kind, by: admin, appUrl });
+        const r = await createPaymentRequest({ memberId: b.memberId, planId: b.planId, planIds: b.planIds, amount: b.amount, start: b.start, link: (b.link || "").trim(), kind: b.kind, by: admin, appUrl });
         return send(res, 200, { ok: true, ...r });
       }
       case "payments": {
-        const rows = await coql(`select Name, Member, Plan, Payment_Kind, Amount, Start_Date, Payment_Link, Razorpay_Link_ID, Payment_Status, Paid_On, Payment_Mode, Payment_Reference, Subscription_Created, Requested_By, Created_Time from App_Payments where Created_Time is not null order by Created_Time desc limit 200`);
+        const rows = await coql(`select Name, Member, Plan, Plan_IDs, Payment_Kind, Amount, Start_Date, Payment_Link, Razorpay_Link_ID, Payment_Status, Paid_On, Payment_Mode, Payment_Reference, Subscription_Created, Requested_By, Team_Check, Member_Says_Paid, Member_Payment_Note, Created_Time from App_Payments where Created_Time is not null order by Created_Time desc limit 200`);
         for (const p of rows.filter(x => x.Payment_Status === "Pending" && x.Razorpay_Link_ID).slice(0, 10)) await checkRazorpay(p).catch(() => {});
-        return send(res, 200, { payments: rows, razorpay: hasRazorpay() });
+        return send(res, 200, { payments: rows, razorpay: hasRazorpay(), upi: upiInfo() });
       }
       case "markPaid": return send(res, 200, { ok: true, ...(await markPaid(body.id, { mode: body.mode, reference: body.reference, paidOn: body.paidOn })) });
+      case "moneyReceived": { await zput(`/App_Payments/${q(body.id)}`, { data: [{ Team_Check: "Received" }], trigger: [] }); return send(res, 200, { ok: true }); }
+      case "notReceived": return send(res, 200, { ok: true, ...(await notReceived(body.id)) });
       case "cancelPayment": { await zput(`/App_Payments/${q(body.id)}`, { data: [{ Payment_Status: "Cancelled" }], trigger: [] }); return send(res, 200, { ok: true }); }
 
       // ---------- new member (replaces the ERP's membership form) ----------
@@ -169,14 +172,14 @@ export default async function handler(req, res) {
         const [subs, rsvps, staff, marked] = await Promise.all([
           coql(`select Member_Name, Plan_Strat_Date, Plan_End_Date, Pending_Session_Count, Allowed_Session_Count, Payment_Cycle from Subscription where Membership_Type = '${club}' and Plan_End_Date >= '${date}' limit 500`),
           coql(`select Member, Reply from App_RSVPs where Class_Date = '${date}' limit 500`).catch(() => []),
-          coql("select Name from HR where Name is not null limit 50").catch(() => []),
+          coql("select Name, Staff_Left from HR where Name is not null limit 100").catch(() => []),
           coql(`select Member_Name, Status, Parent_Id from Subform_1 where Parent_Id.Date = '${date}' limit 500`).catch(() => []),
         ]);
         const coming = new Set(rsvps.filter(r => r.Reply === "Coming").map(r => r.Member?.id));
         const seen = {}; for (const s of subs) { const id = s.Member_Name?.id; if (!id || (s.Plan_Strat_Date && s.Plan_Strat_Date > date)) continue; if (!seen[id] || s.Plan_End_Date < seen[id].end) seen[id] = { id, name: s.Member_Name.name, end: s.Plan_End_Date, left: s.Pending_Session_Count, allowed: s.Allowed_Session_Count, subId: s.id }; }
         const already = Object.fromEntries(marked.map(m => [m.Member_Name?.id, m.Status]));
         return send(res, 200, { members: Object.values(seen).sort((a, b) => a.name.localeCompare(b.name)).map(m => ({ ...m, coming: coming.has(m.id), marked: already[m.id] || null })),
-          staff: staff.map(s => ({ id: s.id, name: s.Name })), alreadySaved: marked.length > 0 });
+          staff: staff.filter(s => s.Staff_Left !== true).map(s => ({ id: s.id, name: s.Name })), alreadySaved: marked.length > 0 });
       }
       case "saveAttendance": {
         const { date, present = [], absent = [], staff = [], trials = [] } = body;
@@ -201,15 +204,40 @@ export default async function handler(req, res) {
         return send(res, 200, { ok: true, present: p.length, absent: a.length, trials: trialIds.length });
       }
 
+      // ---------- staff (the Zoho HR list used for staff attendance) ----------
+      case "staff": return send(res, 200, { staff: await coql("select Name, Phone, Email, Staff_Role, Staff_Left from HR where Name is not null order by Name asc limit 200") });
+      case "saveStaff": {
+        const s = body.staff || {};
+        if (!String(s.name || "").trim()) return send(res, 400, { error: "Type the staff member's name." });
+        const ph = String(s.phone || "").replace(/\D/g, "").slice(-10);
+        const rec = { Name: String(s.name).trim(), Phone: ph ? "+91" + ph : null, Email: s.email || null, Staff_Role: s.role || null, Staff_Left: !!s.left };
+        const r = s.id ? await zput(`/HR/${q(s.id)}`, { data: [rec], trigger: [] }) : await zpost("/HR", { data: [rec], trigger: [] });
+        if (r.data?.[0]?.status !== "success") return send(res, 400, { error: r.data?.[0]?.message || "Not saved" });
+        return send(res, 200, { ok: true, id: r.data[0].details.id });
+      }
+
+      // ---------- reports (the ERP's weekly payment, renewal, GST and attendance reminder reports) ----------
+      case "report": {
+        const from = url.searchParams.get("from"), to = url.searchParams.get("to");
+        if (!/^\d{4}-\d\d-\d\d$/.test(from || "") || !/^\d{4}-\d\d-\d\d$/.test(to || "")) return send(res, 400, { error: "Pick the dates." });
+        const rep = await paymentsReport(from, to);
+        return send(res, 200, { ...rep, csv: paymentsCsv(rep) });
+      }
+      case "renewals": return send(res, 200, { due: await renewalsDue() });
+      case "savedReports": return send(res, 200, { reports: await coql("select Name, Report_Type, Period_From, Period_To, Total_Amount, Row_Count, Summary, Report_CSV, Modified_Time from App_Reports where Report_Type is not null order by Modified_Time desc limit 30").catch(() => []) });
+      case "runReports": return send(res, 200, { ok: true, done: await runDailyReports(todayIST(), { force: true }) });
+
       case "summary": { // the "Today" screen: next classes per club with who's coming, and what's new
         const today = todayIST(), to = addDays(today, 7);
-        const [classes, rsvps, fbNew, refNew] = await Promise.all([
+        const [classes, rsvps, fbNew, refNew, toCheck, noAttendance] = await Promise.all([
           coql(`select Name, Club, Class_Date, Start_Time, Venue, Class_Status from App_Classes where Class_Date between '${today}' and '${to}' order by Class_Date asc limit 100`),
           coql(`select Member, Class, Class_Date, Reply from App_RSVPs where Class_Date between '${today}' and '${to}' and Reply = 'Coming' limit 2000`).catch(() => []),
           coql(`select Name, Feedback_Type, Rating, Member, Created_Time from App_Feedback where Feedback_Status = 'New' order by Created_Time desc limit 50`).catch(() => []),
           coql(`select Last_Name, Referred_By_Member, Created_Time from Leads where Referred_By_Member is not null and Created_Time >= '${addDays(today, -7)}T00:00:00+05:30' limit 50`).catch(() => []),
+          coql("select Member, Amount from App_Payments where Team_Check = 'To check' limit 100").catch(() => []),
+          attendanceMissing(today).catch(() => []),
         ]);
-        return send(res, 200, { admin, today, classes, rsvps: rsvps.map(r => ({ member: r.Member?.name, classId: r.Class?.id, date: r.Class_Date })), newFeedback: fbNew, newReferrals: refNew });
+        return send(res, 200, { admin, today, classes, rsvps: rsvps.map(r => ({ member: r.Member?.name, classId: r.Class?.id, date: r.Class_Date })), newFeedback: fbNew, newReferrals: refNew, toCheck: toCheck.length, noAttendance });
       }
     }
     send(res, 400, { error: "Unknown action" });
